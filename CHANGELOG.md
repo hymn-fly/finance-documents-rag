@@ -1,5 +1,73 @@
 # CHANGELOG
 
+## 2026-11-30 — 골든 문항 기반 dense 검색 평가 추가
+
+**What**
+- `src/run_evaluate_retrieval.py`: `data/golden/student_q.jsonl`의 문항마다 dense 검색(top-k, 기본 10)을 실행하고, 정답 청크별 순위·`first_rank`·경과 시간·상위 5개 미리보기를 콘솔에 출력. 마지막에 문항별 `first_rank` 요약.
+- 실행 전 정답 청크가 컬렉션에 실제로 있는지 확인하고, 없으면 오류로 중단 (재청킹으로 ID가 바뀌었을 때 조용히 "못 찾음"으로 집계되는 것을 방지).
+- `src/evaluation/` (`GoldenQuestion`, `QuestionRetrievalResult`, 순위 계산 함수), `index/qdrant_store.find_unindexed_chunk_ids` 추가.
+
+**Why**
+- 검색 방식(BM25 추가, 파서 변경 등)을 바꿀 때 같은 문항으로 정답 순위를 비교하기 위해.
+
+**Changed files**
+- `src/evaluation/` (신규), `src/run_evaluate_retrieval.py` (신규), `src/index/qdrant_store.py`, `tests/test_retrieval_evaluation.py` (신규)
+
+**Verify**
+- `uv run pytest -q` 통과.
+- `uv run python src/run_evaluate_retrieval.py`: Q1=1, Q2=2(정답 2개 중 kakao 2위, kbstar 6위), Q3=상위 10개에 없음.
+
+## 2026-11-30 — 형식만 다른 중복 문서를 인덱스에서 제외
+
+**What**
+- `run_index_chunks.py`에 `EXCLUDED_DOC_IDS`(`kakao_deposit_2026_txt`, `law_silson_std_hwp`)를 추가하고, 인덱싱 전에 해당 문서 청크를 제외.
+- 기존 컬렉션에서 두 문서를 `--delete-doc`으로 삭제 (4,440 → 3,655 포인트).
+
+**Why**
+- 같은 원본을 다른 형식으로 파싱한 문서가 함께 인덱싱되면, 같은 내용이 상위 검색 결과를 중복으로 차지하고 평가 시 정답과 다른 ID로 집계됨. PDF 정본만 남김 (hwp는 목차에 깨진 문자도 있음). 파싱 결과는 유지하고 검색 인덱스에서만 제외.
+
+**Changed files**
+- `src/run_index_chunks.py`
+
+**Verify**
+- `exclude_chunks_of_excluded_docs(load_chunks_from_jsonl())` 결과 3,655개로 컬렉션 포인트 수와 일치.
+
+## 2026-11-30 — 질의 기반 dense 검색 추가
+
+**What**
+- `src/retrieval/dense_search.py`: `search_chunks_by_query(query, top_k, query_filter, collection_name)`가 질의를 Cloudflare bge-m3로 임베딩한 뒤 Qdrant `dense` 벡터로 top-k 검색. 로컬 Qdrant 클라이언트와 자격 증명은 프로세스당 한 번만 생성.
+- `index/cloudflare_embedding.embed_query_with_cloudflare_bge_m3`, `index/qdrant_store.search_chunks_by_dense_vector`, 결과 스키마 `index/schemas.RetrievedChunk`(score + `ChunkPointPayload`) 추가.
+
+**Why**
+- 인덱싱한 청크를 질의와 메타데이터 필터로 찾고, 이후 Recall@k 평가와 BM25 hybrid의 기준선으로 쓰기 위해.
+
+**Changed files**
+- `src/retrieval/` (신규), `src/index/cloudflare_embedding.py`, `src/index/qdrant_store.py`, `src/index/schemas.py`, `tests/test_dense_search.py` (신규)
+
+**Verify**
+- `uv run pytest -q` 121개 통과. 가까운 순서 정렬, payload 스키마 복원(시행일 포함), 메타데이터 필터 적용을 검증(임베딩은 테스트에서 대체).
+
+## 2026-11-30 — 청크 임베딩(Cloudflare bge-m3)과 Qdrant 인덱싱 추가
+
+**What**
+- `src/run_index_chunks.py`: `chunks.jsonl`을 읽어 Cloudflare Workers AI `@cf/baai/bge-m3`로 dense 벡터(1024차원)를 만들고, 로컬 Qdrant(`data/index/qdrant`)의 `finance_chunks_bge_m3` 컬렉션에 저장. `--only`, `--chunks-path`, `--collection`, `--delete-doc` 지원.
+- `src/index/schemas.py`: payload 스키마 `ChunkPointPayload`(청크 필드 + 펼친 문서 메타데이터, 시행일은 RFC3339, 빈 값은 payload에서 제외)와 Cloudflare 응답 스키마.
+- `src/index/cloudflare_embedding.py`: 32개 단위 배치 호출, 429/5xx/네트워크 오류 재시도, 응답 개수·차원 검증.
+- `src/index/qdrant_store.py`: named vector `dense`(Cosine), keyword/datetime payload 인덱스, `uuid5(chunk_id)` 포인트 ID, `doc_id` 단위 삭제 후 upsert.
+- `chunking.load_chunks_from_jsonl` 추가. 임베딩 입력은 `chunk.text` 원문(메타데이터 헤더 없음).
+
+**Why**
+- 파싱과 인덱싱을 jsonl 경계로 분리해 파싱 없이 재인덱싱하고, 재파싱으로 사라진 청크가 컬렉션에 남지 않게 하기 위해. jsonl에 없는 문서는 건드리지 않아 `--only` 파싱 결과로 다른 문서가 지워지지 않음.
+- BM25(sparse)는 이후 같은 컬렉션에 named sparse vector로 추가할 예정.
+
+**Changed files**
+- `src/index/` (신규), `src/run_index_chunks.py` (신규), `src/chunking.py`, `tests/test_index_chunks.py` (신규), `pyproject.toml`, `uv.lock` (qdrant-client, httpx, python-dotenv), `.gitignore`, `.env.example`
+
+**Verify**
+- `uv run pytest -q` 119개 통과. 포인트 ID 결정성, 날짜 직렬화, 응답 검증, 문서 재인덱싱 시 오래된 청크 삭제, 시행일 범위 필터를 검증.
+- 전체 4,440개 청크가 `ChunkPointPayload`로 검증되는지 확인.
+- 실제 임베딩: `.env`에 Cloudflare 자격 증명 설정 후 `uv run python src/run_index_chunks.py` (미실행).
+
 ## 2026-11-30 — 문서 파싱을 LangGraph로 전환
 
 **What**

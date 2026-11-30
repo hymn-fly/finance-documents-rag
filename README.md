@@ -11,10 +11,10 @@
         - [x] 표 헤더는 병합되어 있는데 본문이 여러 열에 걸쳐 있을 시 대응(hanacard_diff_2016.pdf)
     - [ ] Pymu layout 으로 텍스트 추출 시, 간혹 제목이 본문보다 아래로 파싱되는 경우 존재(sonsa_silson_std_2024.pdf 2p)
 - [x] 판정 틀린것 확인하고 수정
-- [ ] Ingestion Graph 구성 ()
-    - [ ] Embedding Vector DB 어떤 것 쓸지
-    - [ ] Embedding Model 어떤 것 쓸지 
-- [ ] Indexing, Retrieve 로직 구현
+- [x] Ingestion Graph 구성
+    - [x] Embedding Vector DB 어떤 것 쓸지
+    - [x] Embedding Model 어떤 것 쓸지 
+- [x] Indexing, Retrieve 로직 구현
 
 ## 아키텍처 기술적 고민
 - 파싱 후 classify 할 때, 문서별로 판단 기준값(공백비율, 한글비율, 깨진 비율, 단음절 토큰 비율) 정한 과정
