@@ -8,12 +8,12 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
-import parse_judgement
+from parsing import parse_judgement
 import run_parse_documents
-from parse_judgement import judge_page, judge_parsed_result, save_parse_page_report_csv, save_parse_report_csv
+from parsing.parse_judgement import judge_page, judge_parsed_result, save_parse_page_report_csv, save_parse_report_csv
 from run_parse_documents import chunk_pass_pages, parse_document_with_default_parser
 from schemas import DocumentRecord, DocumentRunReport, PageImageInfo, ParseResult, PdfPageText, TextQualityMetrics
-from text_quality import compute_long_hangul_run_ratio, compute_text_quality_metrics, strip_markdown_table_syntax
+from parsing.text_quality import compute_long_hangul_run_ratio, compute_text_quality_metrics, strip_markdown_table_syntax
 
 
 # 가로 또는 세로가 1픽셀인 이미지를 제외하고 페이지 번호와 유효 이미지 수를 유지하는지 확인

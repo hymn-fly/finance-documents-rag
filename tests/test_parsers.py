@@ -5,9 +5,9 @@ import pdfplumber
 import pymupdf
 import pytest
 
-import pdf_tables
+from parsing import pdf_tables
 from chunking import clean_page_text
-from parsers import (
+from parsing.parsers import (
     assign_chars_to_reading_items,
     build_page_text_from_reading_items,
     count_upward_block_jumps,
@@ -16,7 +16,7 @@ from parsers import (
     order_block_boxes_for_reading,
     sort_block_boxes_by_xy_cut,
 )
-from pdf_tables import convert_table_to_sentences, get_score_row_starts
+from parsing.pdf_tables import convert_table_to_sentences, get_score_row_starts
 from schemas import PdfLayoutBox, PdfLayoutChar, PdfTableCell, PdfTableLine, PdfTableRegion
 
 

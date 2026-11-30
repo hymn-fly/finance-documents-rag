@@ -17,7 +17,7 @@ from schemas import (
     ParseResult,
     TextQualityMetrics,
 )
-from text_quality import (
+from parsing.text_quality import (
     MAX_BROKEN_CHAR_RATIO,
     MAX_LONG_HANGUL_RUN_RATIO,
     MAX_SINGLE_CHAR_TOKEN_RATIO,
@@ -28,7 +28,7 @@ from text_quality import (
     strip_markdown_table_syntax,
 )
 
-PARSE_REPORT_CSV_PATH = Path(__file__).resolve().parent.parent / "data" / "parsed" / "parse_report.csv"
+PARSE_REPORT_CSV_PATH = Path(__file__).resolve().parents[2] / "data" / "parsed" / "parse_report.csv"
 PARSE_PAGE_REPORT_CSV_PATH = PARSE_REPORT_CSV_PATH.with_name("parse_page_report.csv")
 PARSE_REPORT_COLUMNS = [
     "doc_id", "parser", "doc_verdict", "doc_reasons", "total_chars", "chunk_count",

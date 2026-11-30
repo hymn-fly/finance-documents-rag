@@ -12,8 +12,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 from chunking import chunk_document, save_chunks_to_jsonl
-from parse_judgement import judge_parsed_result, save_parse_page_report_csv, save_parse_report_csv
-from parsers import (
+from parsing.parse_judgement import judge_parsed_result, save_parse_page_report_csv, save_parse_report_csv
+from parsing.parsers import (
     parse_hwp_or_hwpx_with_hwp_hwpx_parser,
     parse_html_file,
     parse_pdf_with_pdfplumber,

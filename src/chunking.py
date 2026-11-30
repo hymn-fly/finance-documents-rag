@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from schemas import ArticleSegment, Chunk, DocumentRecord, PageCharOffset, ParseResult
-from text_quality import DOT_LEADER_PATTERN
+from parsing.text_quality import DOT_LEADER_PATTERN
 
 MAX_CHUNK_CHARS = 1200
 CHUNK_OVERLAP_CHARS = 200

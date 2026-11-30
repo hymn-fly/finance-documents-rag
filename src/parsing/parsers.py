@@ -7,7 +7,7 @@ from pathlib import Path
 
 from typing import TYPE_CHECKING
 
-from pdf_tables import convert_table_to_sentences
+from parsing.pdf_tables import convert_table_to_sentences
 from schemas import (
     LayoutGap, OrderedBlockBoxes, PdfLayoutBox, PdfLayoutChar, PdfPageText,
     PdfReadingItems, PdfTableRegion,
