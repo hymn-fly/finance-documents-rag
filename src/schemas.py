@@ -48,9 +48,22 @@ class LayoutGap(BaseModel):
     end: float
 
 
+@dataclass(frozen=True)
+class PdfTableLine:
+    text: str
+    x0: float
+    top: float
+
+
+@dataclass(frozen=True)
+class PdfTableCell:
+    box: PdfLayoutBox
+    text: str
+
+
 class PdfTableRegion(BaseModel):
     box: PdfLayoutBox
-    markdown: str
+    sentences: list[str]
 
 
 class OrderedBlockBoxes(BaseModel):

@@ -53,7 +53,7 @@ def strip_markdown_table_syntax(text: str) -> str:
         if not inside_table:
             content_lines.append(line)
         elif not MARKDOWN_TABLE_SEPARATOR.fullmatch(line):
-            cell_text = line[2:-2].replace(" | ", " ").replace(r"\|", "|").replace("<br>", " ")
+            cell_text = line[2:-2].replace(" | ", " ").replace(r"\|", "|")
             cell_text = " ".join(cell_text.split())
             if cell_text:
                 content_lines.append(cell_text)

@@ -2,14 +2,28 @@ import pytest
 
 from chunking import (
     ArticleHeader,
+    MAX_CHUNK_CHARS,
     append_page_prefix_to_segment,
     find_article_headers,
     is_table_of_contents_line,
     remove_standalone_page_number_lines,
     remove_table_of_contents_lines,
     split_pages_into_article_segments,
+    split_segment_with_overlap,
 )
 from schemas import ArticleSegment, PageCharOffset
+
+
+# 앞 청크와의 중첩 때문에 길이 제한에 걸려도 표 행을 한 청크에 온전히 포함하는지 확인
+def test_chunk_keeps_long_table_row():
+    row = "내용: " + "표 항목 " * 218 + ", 점수: 80"
+    page = "앞 문단 " * 100 + "\n" + row + "\n" + "후속 내용 " * 110
+    segment = split_pages_into_article_segments([page])[0]
+
+    chunks = [segment.text[span.start:span.end] for span in split_segment_with_overlap(segment)]
+
+    assert any(row in chunk for chunk in chunks)
+    assert all(0 < len(chunk) <= MAX_CHUNK_CHARS for chunk in chunks)
 
 
 # Excerpts from law_silson_std_pdf, pages 7–8, after page number removal.

@@ -13,11 +13,11 @@ from schemas import DocumentRecord, DocumentRunReport, PageImageInfo, ParseResul
 from text_quality import compute_long_hangul_run_ratio, compute_text_quality_metrics, strip_markdown_table_syntax
 
 
-# 생성된 표의 문법만 빼고 셀의 줄바꿈, 파이프, 일반 본문은 내용으로 남기는지 확인
+# 생성된 표의 문법만 빼고 셀의 파이프와 일반 본문은 내용으로 남기는지 확인
 def test_strip_table_syntax_keeps_cells():
     page_text = (
         "| 본문 행 |\n제1조 목적\n"
-        "| 제목 | 값 |\n| --- | --- |\n| 가\\|나<br>다 | 12 |\n본문 끝"
+        "| 제목 | 값 |\n| --- | --- |\n| 가\\|나 다 | 12 |\n본문 끝"
     )
 
     assert strip_markdown_table_syntax(page_text) == "| 본문 행 |\n제1조 목적\n제목 값\n가|나 다 12\n본문 끝"

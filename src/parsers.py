@@ -7,6 +7,7 @@ from pathlib import Path
 
 from typing import TYPE_CHECKING
 
+from pdf_tables import convert_table_to_sentences
 from schemas import (
     LayoutGap, OrderedBlockBoxes, PdfLayoutBox, PdfLayoutChar, PdfPageText,
     PdfReadingItems, PdfTableRegion,
@@ -147,34 +148,20 @@ def order_block_boxes_for_reading(
     return OrderedBlockBoxes(boxes=boxes, reading_order="stream")
 
 
-def convert_table_rows_to_markdown(rows: list[list[str | None]]) -> str:
-    width = max((len(row) for row in rows), default=0)
-    if not width:
-        return ""
-
-    # Escape pipe characters and keep each cell on one Markdown line.
-    table_lines: list[str] = []
-    for row in rows:
-        cells = ["<br>".join((cell or "").strip().splitlines()).replace("|", r"\|") for cell in row]
-        cells.extend([""] * (width - len(cells)))
-        table_lines.append("| " + " | ".join(cells) + " |")
-
-    # Use the first extracted row as the Markdown header.
-    table_lines.insert(1, "| " + " | ".join(["---"] * width) + " |")
-
-    return "\n".join(table_lines)
-
-
-def extract_table_regions_as_markdown(
+def extract_table_regions_as_sentences(
     pl_page: PlumberPage, *, x_tolerance: float = PDFPLUMBER_X_TOLERANCE,
 ) -> list[PdfTableRegion]:
-    regions: list[PdfTableRegion] = []
-    for table in pl_page.find_tables():
-        x0, top, x1, bottom = table.bbox
-        regions.append(PdfTableRegion(
-            box=PdfLayoutBox(x0=x0, top=top, x1=x1, bottom=bottom),
-            markdown=convert_table_rows_to_markdown(table.extract(x_tolerance=x_tolerance)),
-        ))
+    tables = pl_page.find_tables()
+
+    # Keep only nonempty regions so empty borders do not swallow body text.
+    regions = []
+    for table in tables:
+        sentences = convert_table_to_sentences(table, x_tolerance)
+        if sentences:
+            x0, top, x1, bottom = table.bbox
+            regions.append(PdfTableRegion(
+                box=PdfLayoutBox(x0=x0, top=top, x1=x1, bottom=bottom), sentences=sentences,
+            ))
 
     return regions
 
@@ -237,7 +224,7 @@ def build_page_text_from_reading_items(
             above_table = [char for char in chars if char["top"] < table.box.top]
             chars = [char for char in chars if char["top"] >= table.box.top]
             sections.append(extract_text(above_table, x_tolerance=x_tolerance) if above_table else "")
-            sections.append(table.markdown)
+            sections.extend(table.sentences)
         if chars:
             sections.append(extract_text(chars, x_tolerance=x_tolerance))
 
@@ -254,7 +241,7 @@ def extract_page_text_with_pymupdf_layout(
         boxes = [PdfLayoutBox(x0=x0, top=top, x1=x1, bottom=bottom)]
 
     # Use the layout for ordering and pdfplumber for all text and table cells.
-    tables = extract_table_regions_as_markdown(pl_page, x_tolerance=x_tolerance)
+    tables = extract_table_regions_as_sentences(pl_page, x_tolerance=x_tolerance)
     ordered = order_block_boxes_for_reading(boxes, tables)
     items = assign_chars_to_reading_items(pl_page.chars, tables, ordered.boxes)
 

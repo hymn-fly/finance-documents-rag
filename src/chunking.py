@@ -217,16 +217,26 @@ def find_chunk_end(text: str, start: int, previous_end: int) -> int:
 
     # Search beyond the previous chunk so every split covers new text.
     search_start = max(previous_end, start + CHUNK_OVERLAP_CHARS)
-    for break_pattern in CHUNK_BREAK_PATTERNS:
+    for break_pattern in CHUNK_BREAK_PATTERNS[:2]:
         matches = list(break_pattern.finditer(text, search_start, limit))
         if matches:
             return matches[-1].end()
+
+    # A short complete row can end before the preferred minimum chunk length.
+    if text[limit] in "\r\n":
+        return limit
+    if line_break := LINE_BREAK_PATTERN.search(text, max(start, previous_end), limit):
+        return line_break.end()
+
+    sentence_breaks = list(CHUNK_BREAK_PATTERNS[2].finditer(text, search_start, limit))
+    if sentence_breaks:
+        return sentence_breaks[-1].end()
 
     return limit
 
 
 def find_overlap_start(text: str, start: int, end: int) -> int:
-    target = end - CHUNK_OVERLAP_CHARS
+    target = max(start, end - CHUNK_OVERLAP_CHARS)
     tolerance = CHUNK_OVERLAP_CHARS // 4
     search_start = max(start, target - tolerance - 1)
     search_end = min(end - 1, target + tolerance)
@@ -234,7 +244,16 @@ def find_overlap_start(text: str, start: int, end: int) -> int:
     # Use the closest whitespace boundary within 50 characters of the target.
     boundaries = (match.end() for match in WHITESPACE_PATTERN.finditer(text, search_start, search_end))
 
-    return min(boundaries, key=lambda offset: (abs(offset - target), -offset), default=target)
+    overlap_start = min(boundaries, key=lambda offset: (abs(offset - target), -offset), default=target)
+
+    # Reduce overlap when it would force the next complete line to be split.
+    if text[end - 1] in "\r\n":
+        line_break = LINE_BREAK_PATTERN.search(text, end)
+        next_line_end = line_break.start() if line_break else len(text)
+        if next_line_end - end <= MAX_CHUNK_CHARS:
+            return max(overlap_start, next_line_end - MAX_CHUNK_CHARS)
+
+    return overlap_start
 
 
 def split_segment_with_overlap(segment: ArticleSegment) -> Iterator[ChunkSpan]:
