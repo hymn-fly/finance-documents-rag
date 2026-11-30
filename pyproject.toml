@@ -3,6 +3,7 @@ name = "finance-documents-rag"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.29.0",
     "hwp-hwpx-parser>=1.0.0",
     "langgraph>=1.2.24",
     "matplotlib>=3.11.2",
@@ -11,6 +12,8 @@ dependencies = [
     "pydantic>=2.14.4",
     "pymupdf>=2.1",
     "pypdf>=7.1.1",
+    "python-dotenv>=1.2.4",
+    "qdrant-client>=1.20.0",
 ]
 
 [dependency-groups]

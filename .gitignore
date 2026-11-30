@@ -4,3 +4,5 @@ data/raw/
 data/ocr_cache/
 **/__pycache__/**
 .DS_Store
+.env
+data/index/

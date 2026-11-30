@@ -335,3 +335,8 @@ def save_chunks_to_jsonl(chunks: list[Chunk], output_path: Path = CHUNKS_JSONL_P
     with output_path.open("w", encoding="utf-8", newline="\n") as jsonl_file:
         for chunk in chunks:
             jsonl_file.write(json.dumps(chunk.to_dict(), ensure_ascii=False) + "\n")
+
+
+def load_chunks_from_jsonl(input_path: Path = CHUNKS_JSONL_PATH) -> list[Chunk]:
+    with input_path.open(encoding="utf-8") as jsonl_file:
+        return [Chunk(**json.loads(line)) for line in jsonl_file if line.strip()]
