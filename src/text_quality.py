@@ -14,6 +14,11 @@ CID_PLACEHOLDER_PATTERN = re.compile(r"\(cid:\d+\)")
 HANGUL_PATTERN = re.compile(r"[가-힣]")
 LONG_HANGUL_RUN_PATTERN = re.compile(rf"[가-힣]{{{LONG_HANGUL_RUN_LENGTH},}}")
 MARKDOWN_TABLE_SEPARATOR = re.compile(r"\|(?: --- \|)+")
+# A leader without a page number needs a longer run to distinguish it from an ellipsis.
+DOT_LEADER_PATTERN = re.compile(
+    r"[^.\s·ㆍ…⋯](?:(?P<leader>\s*(?:(?:[.·ㆍ]\s*){3,}|(?:[…⋯]\s*){2,}))\d+"
+    r"|\s*(?:(?:[.·ㆍ]\s*){5,}|(?:[…⋯]\s*){3,}))$"
+)
 
 ALLOWED_RANGES = [
     (0x09, 0x0A), (0x0D, 0x0D), (0x20, 0x7E), (0xA0, 0xFF),
@@ -61,7 +66,21 @@ def strip_markdown_table_syntax(text: str) -> str:
     return "\n".join(content_lines)
 
 
+def strip_numbered_dot_leaders(text: str) -> str:
+    # Retain titles and page numbers while replacing each numbered leader with a single space.
+    lines = []
+    for line in text.splitlines(keepends=True):
+        match = DOT_LEADER_PATTERN.search(line.rstrip())
+        if match and match.group("leader"):
+            lines.append(line[:match.start("leader")] + " " + line[match.end("leader"):])
+        else:
+            lines.append(line)
+
+    return "".join(lines)
+
+
 def compute_text_quality_metrics(text: str) -> TextQualityMetrics:
+    text = strip_numbered_dot_leaders(text)
     total_chars = len(text)
     safe_denominator = max(total_chars, 1)
 

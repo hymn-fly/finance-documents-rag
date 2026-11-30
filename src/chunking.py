@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from schemas import ArticleSegment, Chunk, DocumentRecord, PageCharOffset, ParseResult
+from text_quality import DOT_LEADER_PATTERN
 
 MAX_CHUNK_CHARS = 1200
 CHUNK_OVERLAP_CHARS = 200
@@ -26,11 +27,6 @@ ARTICLE_CITATION_PATTERN = re.compile(r'및|에\s*따라|중\s*["“”]|제\s*\
 TITLE_BRACKETS = {"(": ("(", ")"), "[": ("[［", "]］"), "［": ("[［", "]］"), "【": ("【", "】")}
 ANY_TITLE_BRACKET_PATTERN = re.compile(r"[()（）\[\]［］【】]")
 TOC_PAGE_NUMBER_PATTERN = re.compile(r"(?<=[\s)\]］】])\d+$")
-# A leader without a page number needs a longer run to distinguish it from an ellipsis.
-DOT_LEADER_PATTERN = re.compile(
-    r"[^.\s·ㆍ…⋯]\s*(?:(?:(?:[.·ㆍ]\s*){3,}|(?:[…⋯]\s*){2,})\d+"
-    r"|(?:[.·ㆍ]\s*){5,}|(?:[…⋯]\s*){3,})$"
-)
 STANDALONE_PAGE_NUMBER_PATTERN = re.compile(
     r"(?:\d+(?:\s*/\s*\d+)?|\(\s*\d+\s*\)|p\.\s*\d+|[-–—]\s*\d+\s*[-–—])",
     re.IGNORECASE,

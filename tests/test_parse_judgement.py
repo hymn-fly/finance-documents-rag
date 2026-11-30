@@ -94,9 +94,8 @@ def test_judge_page_short_page():
     assert judge_page(broken_metrics, has_image=False) == ("reparse", ["깨진 문자 비율 1.0000 > 0.05"])
 
 
-# 점선 때문에 공백이 적은 목차는 pass, 공백이 사라진 텍스트는 reparse 판정하는지 확인
+# 목차 점선을 제외해도 목차는 pass, 공백이 사라진 텍스트는 reparse 판정하는지 확인
 def test_judge_page_toc_vs_lost_spaces():
-    # A table of contents has few spaces because of leader dots, but its words are still separated.
     table_of_contents = "\n".join(
         f"{number}. (보험금의 청구)" + "·" * 30 + str(40 + number) for number in range(1, 20)
     )
@@ -105,11 +104,22 @@ def test_judge_page_toc_vs_lost_spaces():
     toc_metrics = compute_text_quality_metrics(table_of_contents)
     lost_space_metrics = compute_text_quality_metrics(lost_spaces)
 
-    assert toc_metrics.whitespace_ratio < 0.1
+    toc_without_leaders = "\n".join(
+        f"{number}. (보험금의 청구) {40 + number}" for number in range(1, 20)
+    )
+    assert toc_metrics == compute_text_quality_metrics(toc_without_leaders)
     assert toc_metrics.long_hangul_run_ratio == 0.0
     assert judge_page(toc_metrics, has_image=False) == ("pass", [])
     assert lost_space_metrics.long_hangul_run_ratio == 1.0
     assert judge_page(lost_space_metrics, has_image=False)[0] == "reparse"
+
+
+# 쪽 번호 앞의 목차 점선만 제거하고 본문 문장부호와 줄바꿈을 보존하는지 확인
+def test_metrics_preserve_prose_punctuation():
+    page_text = "보험금의 청구 . . . 34\r\n용어의 정의 … … 42\n금리는 2.5%입니다. 계약일 ...\n약관·특약"
+    expected = "보험금의 청구 34\r\n용어의 정의 42\n금리는 2.5%입니다. 계약일 ...\n약관·특약"
+
+    assert compute_text_quality_metrics(page_text) == compute_text_quality_metrics(expected)
 
 
 # 15음절 이상 연속된 한글 구간만 비율에 포함되는지 확인
