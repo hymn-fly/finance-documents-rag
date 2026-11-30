@@ -1,12 +1,16 @@
 
 ## 수정 필요 사항
-- DocumentRecord 필드 추가(메타 데이터)
+- DocumentRecord 필드 추가(메타 데이터) - 더 추가적인 메타데이터 포함할 것이 있는지 고민해보기. 메타데이터는 문서 ingestion 시 최대한 많이 넣어두어야 나중에 filtering에 유용.
 
 ## Todo
 - [x] 파싱 데이터에 대한 클렌징 (- 1 - 이런 페이지 제거) - 구현 내용 파악 필요
 - [x] 데이터 전처리 및 chunking - 구현 내용 파악 필요
 - [x] 파싱된 데이터 validation (이후 어떤 노드로 연결할 지 정하기 위해 문서 판단 - reparse, ocr, pass. )
     - [ ] 표 데이터에 대한 고려 필요
+        - [x] 표 내용을 헤더 : 본문 형태로 변환 (sf_silson 쪽에 문제 발생)
+        - [x] 표 헤더는 병합되어 있는데 본문이 여러 열에 걸쳐 있을 시 대응(hanacard_diff_2016.pdf)
+    - [ ] Pymu layout 으로 텍스트 추출 시, 간혹 제목이 본문보다 아래로 파싱되는 경우 존재(sonsa_silson_std_2024.pdf 2p)
+- [x] 판정 틀린것 확인하고 수정
 - [ ] Ingestion Graph 구성 ()
     - [ ] Embedding Vector DB 어떤 것 쓸지
     - [ ] Embedding Model 어떤 것 쓸지 
