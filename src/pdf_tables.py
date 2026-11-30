@@ -98,8 +98,9 @@ def find_header_cells(rows: list[list[PdfTableCell]]) -> list[PdfTableCell]:
         return []
 
     # Values, wrapped prose and list items remain body content.
+    # cell의 줄바꿈은 2 이하로 설정. knia_4000.pdf 의 해지공제 비용에 7년 이상 열 때문에.
     return labels if all(
-        len(cell.text.strip().splitlines()) == 1 and len(remove_whitespace(cell.text)) <= 24
+        len(cell.text.strip().splitlines()) <= 2 and len(remove_whitespace(cell.text)) <= 24
         and not NUMBER_VALUE.fullmatch(cell.text.strip()) and not CELL_ITEM.match(cell.text.strip())
         and not cell.text.strip().endswith((".", "다."))
         for cell in labels
@@ -399,6 +400,7 @@ def convert_table_to_sentences(table: Table, x_tolerance: float) -> list[str]:
     # Resolve header cells and retain row spans in source order.
     rows = [row for row in extract_positioned_rows(table, x_tolerance) if any(cell.text.strip() for cell in row)]
     headers = find_header_cells(rows)
+    
     body = rows[1:] if headers else rows
     column_numbers = {column.bbox[0]: index for index, column in enumerate(table.columns, 1)}
 
