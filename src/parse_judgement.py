@@ -47,7 +47,10 @@ def detect_page_visual_objects(pdf_path: Path) -> list[PageImageInfo]:
     import pymupdf
 
     with pymupdf.open(pdf_path) as pdf_document:
-        image_counts = [len(page.get_images()) for page in pdf_document]
+        image_counts = [
+            sum(width > 1 and height > 1 for _, _, width, height, *_ in page.get_images())
+            for page in pdf_document
+        ]
 
     return [
         PageImageInfo(page=page, image_count=image_count, has_image=image_count >= 1)

@@ -1,8 +1,11 @@
 import csv
 import json
+from contextlib import nullcontext
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
+import pymupdf
 import pytest
 
 import parse_judgement
@@ -11,6 +14,21 @@ from parse_judgement import judge_page, judge_parsed_result, save_parse_page_rep
 from run_parse_documents import chunk_pass_pages, parse_document_with_default_parser
 from schemas import DocumentRecord, DocumentRunReport, PageImageInfo, ParseResult, PdfPageText, TextQualityMetrics
 from text_quality import compute_long_hangul_run_ratio, compute_text_quality_metrics, strip_markdown_table_syntax
+
+
+# 가로 또는 세로가 1픽셀인 이미지를 제외하고 페이지 번호와 유효 이미지 수를 유지하는지 확인
+def test_visual_objects_min_dimensions(monkeypatch):
+    pixel_images = [(1, 0, 1, 1), (2, 0, 1, 10), (3, 0, 20, 1)]
+    pages = [
+        SimpleNamespace(get_images=lambda: pixel_images),
+        SimpleNamespace(get_images=lambda: [*pixel_images, (4, 0, 2, 2)]),
+    ]
+    monkeypatch.setattr(pymupdf, "open", lambda _: nullcontext(pages))
+
+    assert parse_judgement.detect_page_visual_objects(Path("example.pdf")) == [
+        PageImageInfo(page=1, image_count=0, has_image=False),
+        PageImageInfo(page=2, image_count=1, has_image=True),
+    ]
 
 
 # 생성된 표의 문법만 빼고 셀의 파이프와 일반 본문은 내용으로 남기는지 확인
