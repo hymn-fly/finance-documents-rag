@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import html as html_module
 import re
+import time
 import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable
 from pathlib import Path
 
 from typing import TYPE_CHECKING
 
 from parsing.pdf_tables import convert_table_to_sentences
 from schemas import (
+    DocumentRecord,
+    PageExtractor,
+    ParseResult,
     LayoutGap, OrderedBlockBoxes, PdfLayoutBox, PdfLayoutChar, PdfPageText,
     PdfReadingItems, PdfTableRegion,
 )
@@ -349,3 +354,137 @@ def parse_xml_file(xml_path: Path) -> list[str]:
 
 def parse_plain_text_file(text_path: Path) -> list[str]:
     return [read_file_as_utf8_text(text_path)]
+
+
+DEFAULT_PDF_PARSER_NAME = "pymupdf_layout_pdfplumber_text"
+
+type ParserFunction = Callable[[Path], list[str]]
+
+
+def select_parsers_for_document(document: DocumentRecord) -> dict[PageExtractor, ParserFunction]:
+    # route by actual file extension, since csv "binary_office" covers both hwp and hwpx
+    file_suffix = document.path.suffix.lower()
+
+    if file_suffix in (".hwp", ".hwpx"):
+        return {"hwp_hwpx_parser": parse_hwp_or_hwpx_with_hwp_hwpx_parser}
+    if file_suffix in (".html", ".htm"):
+        return {"html_regex": parse_html_file}
+    if file_suffix == ".xml":
+        return {"xml_etree": parse_xml_file}
+    if file_suffix == ".txt":
+        return {"plain_text": parse_plain_text_file}
+
+    return {}
+
+
+def run_parser_on_document(
+    document: DocumentRecord, parser_name: PageExtractor, parser_function: ParserFunction,
+) -> ParseResult:
+    start_time = time.perf_counter()
+
+    # a failure in one parser must not stop the whole batch
+    try:
+        page_texts = parser_function(document.path)
+    except Exception as parse_error:
+        return ParseResult(
+            doc_id=document.doc_id,
+            parser_name=parser_name,
+            succeeded=False,
+            elapsed_seconds=time.perf_counter() - start_time,
+            error_message=f"{type(parse_error).__name__}: {parse_error}",
+        )
+
+    return ParseResult(
+        doc_id=document.doc_id,
+        parser_name=parser_name,
+        succeeded=True,
+        page_texts=page_texts,
+        page_extractors=[parser_name] * len(page_texts),
+        total_chars=sum(len(page_text) for page_text in page_texts),
+        elapsed_seconds=time.perf_counter() - start_time,
+    )
+
+
+def run_layout_pdf_parser(document: DocumentRecord) -> ParseResult:
+    start_time = time.perf_counter()
+
+    # Extract each PDF page and record extraction errors in the batch result.
+    try:
+        parsed_pages = parse_pdf_with_pymupdf_layout_and_pdfplumber_text(document.path)
+    except Exception as parse_error:
+        return ParseResult(
+            doc_id=document.doc_id,
+            parser_name=DEFAULT_PDF_PARSER_NAME,
+            succeeded=False,
+            elapsed_seconds=time.perf_counter() - start_time,
+            error_message=f"{type(parse_error).__name__}: {parse_error}",
+        )
+
+    # Keep the page texts and their reading orders aligned in document order.
+    return ParseResult(
+        doc_id=document.doc_id,
+        parser_name=DEFAULT_PDF_PARSER_NAME,
+        succeeded=True,
+        page_texts=[page.text for page in parsed_pages],
+        page_reading_orders=[page.reading_order for page in parsed_pages],
+        page_extractors=[DEFAULT_PDF_PARSER_NAME] * len(parsed_pages),
+        total_chars=sum(len(page.text) for page in parsed_pages),
+        elapsed_seconds=time.perf_counter() - start_time,
+    )
+
+
+def run_non_pdf_parser(document: DocumentRecord) -> ParseResult:
+    parsers = select_parsers_for_document(document)
+    if not parsers:
+        return ParseResult(
+            doc_id=document.doc_id, parser_name="", succeeded=False,
+            error_message=f"지원하지 않는 파일 형식: {document.path.suffix}",
+        )
+
+    parser_name, parser_function = next(iter(parsers.items()))
+    return run_parser_on_document(document, parser_name, parser_function)
+
+
+def parse_document_with_default_parser(document: DocumentRecord) -> ParseResult:
+    if document.path.suffix.lower() == ".pdf":
+        return run_layout_pdf_parser(document)
+
+    return run_non_pdf_parser(document)
+
+
+def count_pdf_pages(pdf_path: Path) -> int:
+    import pymupdf
+
+    with pymupdf.open(pdf_path) as pdf_document:
+        return len(pdf_document)
+
+
+def extract_pdf_page_with_pdfplumber_layout(pdf_path: Path, page: int) -> str:
+    import pdfplumber
+
+    with pdfplumber.open(pdf_path) as pdf_document:
+        text = pdf_document.pages[page - 1].extract_text(layout=True) or ""
+
+    # Trim the page canvas padding while preserving indentation and column spacing.
+    return "\n".join(line.rstrip() for line in text.splitlines()).strip("\n")
+
+
+def extract_pdf_page_with_pymupdf(pdf_path: Path, page: int) -> str:
+    import pymupdf
+
+    with pymupdf.open(pdf_path) as pdf_document:
+        return pdf_document[page - 1].get_text("text") or ""
+
+
+def extract_pdf_page_with_pypdf(pdf_path: Path, page: int) -> str:
+    from pypdf import PdfReader
+
+    with pdf_path.open("rb") as pdf_file:
+        return PdfReader(pdf_file).pages[page - 1].extract_text() or ""
+
+
+PDF_PAGE_REPARSERS: tuple[tuple[PageExtractor, Callable[[Path, int], str]], ...] = (
+    ("pdfplumber_layout", extract_pdf_page_with_pdfplumber_layout),
+    ("pymupdf", extract_pdf_page_with_pymupdf),
+    ("pypdf", extract_pdf_page_with_pypdf),
+)

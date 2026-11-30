@@ -21,6 +21,11 @@ class DocumentRecord(BaseModel):
 
 
 type PageReadingOrder = Literal["stream", "xy_cut"]
+type PageVerdict = Literal["pass", "reparse", "ocr", "llm", "fail"]
+type PageExtractor = Literal[
+    "pymupdf_layout_pdfplumber_text", "hwp_hwpx_parser", "html_regex", "xml_etree", "plain_text",
+    "pdfplumber_layout", "pymupdf", "pypdf", "ocr_cache", "llm",
+]
 
 
 class ParseResult(BaseModel):
@@ -30,7 +35,8 @@ class ParseResult(BaseModel):
     parser_name: str
     succeeded: bool
     page_texts: list[str] = []
-    page_reading_orders: list[PageReadingOrder] = []
+    page_reading_orders: list[PageReadingOrder | None] = []
+    page_extractors: list[PageExtractor] = []
     total_chars: int = 0
     elapsed_seconds: float = 0.0
     error_message: str = ""
@@ -103,7 +109,6 @@ class TextQualityMetrics(BaseModel):
     long_hangul_run_ratio: float
 
 
-type PageVerdict = Literal["pass", "reparse", "ocr"]
 type DocVerdict = Literal["pass", "reparse", "ocr", "fail"]
 
 
@@ -121,6 +126,8 @@ class PageReport(BaseModel):
     metrics: TextQualityMetrics
     has_image: bool
     image_count: int = 0
+    extractor: PageExtractor | None = None
+    attempted_extractors: list[PageExtractor] = []
 
 
 class DocReport(BaseModel):
@@ -131,7 +138,7 @@ class DocReport(BaseModel):
     usable_page_count: int
     reparse_page_count: int
     ocr_page_count: int
-    pages: list[PageReport]
+    page_reports: list[PageReport]
 
 
 @dataclass(frozen=True)
@@ -141,6 +148,7 @@ class DocumentRunReport:
     parse_result: ParseResult
     judgement: DocReport
     chunk_count: int
+    default_judgement: DocReport | None = None
 
 
 class PageCharOffset(BaseModel):

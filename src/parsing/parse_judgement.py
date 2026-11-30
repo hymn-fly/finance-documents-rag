@@ -34,10 +34,12 @@ PARSE_REPORT_COLUMNS = [
     "doc_id", "parser", "doc_verdict", "doc_reasons", "total_chars", "chunk_count",
     "page_count", "usable_page_count", "reparse_page_count", "reparse_pages",
     "ocr_page_count", "ocr_pages",
+    "llm_page_count", "llm_pages", "fail_page_count", "fail_pages",
     "succeeded", "elapsed_seconds", "error_message",
 ]
 PARSE_PAGE_REPORT_COLUMNS = [
     "doc_id", "parser", "page", "page_reading_order", "page_verdict", "page_reasons",
+    "extractor", "attempted_extractors",
     "total_chars", "whitespace_ratio", "hangul_ratio", "broken_char_ratio",
     "single_char_token_ratio", "long_hangul_run_ratio", "image_count", "doc_verdict", "doc_reasons",
 ]
@@ -165,19 +167,17 @@ def judge_parsed_result(document: DocumentRecord, parse_result: ParseResult) -> 
             doc_id=document.doc_id, parser_name=parse_result.parser_name,
             verdict="reparse" if is_pdf else "fail",
             reasons=[f"파싱 실패: {parse_result.error_message}"],
-            usable_page_count=0, reparse_page_count=0, ocr_page_count=0, pages=[],
+            usable_page_count=0, reparse_page_count=0, ocr_page_count=0, page_reports=[],
         )
 
     # Judge extracted text using image evidence where available.
+    page_reading_orders = parse_result.page_reading_orders or [None] * len(parse_result.page_texts)
     page_metrics = [
-        compute_text_quality_metrics(strip_markdown_table_syntax(page_text) if parse_result.page_reading_orders else page_text)
-        for page_text in parse_result.page_texts
+        compute_text_quality_metrics(strip_markdown_table_syntax(page_text) if reading_order else page_text)
+        for page_text, reading_order in zip(parse_result.page_texts, page_reading_orders, strict=True)
     ]
     page_images = get_page_images_for_parse_result(document, len(page_metrics)) if is_pdf else []
-    page_reading_orders: list[PageReadingOrder | None] = list(parse_result.page_reading_orders)
-    page_reports = build_page_reports(
-        page_metrics, page_images, page_reading_orders or [None] * len(page_metrics),
-    )
+    page_reports = build_page_reports(page_metrics, page_images, page_reading_orders)
 
     # Aggregate page verdicts into a document report.
     verdict, reasons = judge_document_from_page_reports(page_reports)
@@ -186,8 +186,20 @@ def judge_parsed_result(document: DocumentRecord, parse_result: ParseResult) -> 
     return DocReport(
         doc_id=document.doc_id, parser_name=parse_result.parser_name,
         verdict=verdict, reasons=reasons, usable_page_count=counts["pass"],
-        reparse_page_count=counts["reparse"], ocr_page_count=counts["ocr"], pages=page_reports,
+        reparse_page_count=counts["reparse"], ocr_page_count=counts["ocr"], page_reports=page_reports,
     )
+
+
+def get_reparse_page_numbers(run_report: DocumentRunReport) -> list[int]:
+    initial_report = run_report.default_judgement or run_report.judgement
+    reparse_pages = {page.page for page in initial_report.page_reports if page.verdict == "reparse"}
+
+    # The default parser may have failed before it could report any pages.
+    reparse_pages.update(
+        page.page for page in run_report.judgement.page_reports if "pdfplumber_layout" in page.attempted_extractors
+    )
+
+    return sorted(reparse_pages)
 
 
 def save_parse_report_csv(
@@ -202,8 +214,14 @@ def save_parse_report_csv(
         for run_report in run_reports:
             result = run_report.parse_result
             judgement = run_report.judgement
-            reparse_pages = [page.page for page in judgement.pages if page.verdict == "reparse"]
-            ocr_pages = [page.page for page in judgement.pages if page.verdict == "ocr"]
+            initial_report = run_report.default_judgement or judgement
+            reparse_pages = get_reparse_page_numbers(run_report)
+            ocr_pages = [page.page for page in initial_report.page_reports if page.verdict == "ocr"]
+            llm_pages = [
+                page.page for page in judgement.page_reports
+                if page.verdict == "llm" or "llm" in page.attempted_extractors
+            ]
+            fail_pages = [page.page for page in judgement.page_reports if page.verdict == "fail"]
 
             writer.writerow({
                 "doc_id": judgement.doc_id,
@@ -214,10 +232,14 @@ def save_parse_report_csv(
                 "chunk_count": run_report.chunk_count,
                 "page_count": len(result.page_texts),
                 "usable_page_count": judgement.usable_page_count,
-                "reparse_page_count": judgement.reparse_page_count,
+                "reparse_page_count": len(reparse_pages),
                 "reparse_pages": json.dumps(reparse_pages),
-                "ocr_page_count": judgement.ocr_page_count,
+                "ocr_page_count": len(ocr_pages),
                 "ocr_pages": json.dumps(ocr_pages),
+                "llm_page_count": len(llm_pages),
+                "llm_pages": json.dumps(llm_pages),
+                "fail_page_count": len(fail_pages),
+                "fail_pages": json.dumps(fail_pages),
                 "succeeded": result.succeeded,
                 "elapsed_seconds": f"{result.elapsed_seconds:.2f}",
                 "error_message": result.error_message,
@@ -240,16 +262,18 @@ def save_parse_page_report_csv(
                 "doc_verdict": report.verdict,
                 "doc_reasons": " | ".join(report.reasons),
             }
-            if not report.pages:
+            if not report.page_reports:
                 writer.writerow(doc_fields)
 
-            for page_report in report.pages:
+            for page_report in report.page_reports:
                 writer.writerow({
                     **doc_fields,
                     "page": page_report.page,
                     "page_reading_order": page_report.reading_order,
                     "page_verdict": page_report.verdict,
                     "page_reasons": " | ".join(page_report.reasons),
+                    "extractor": page_report.extractor,
+                    "attempted_extractors": json.dumps(page_report.attempted_extractors),
                     **page_report.metrics.model_dump(),
                     "image_count": page_report.image_count,
                 })

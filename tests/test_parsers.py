@@ -8,6 +8,7 @@ import pytest
 from parsing import pdf_tables
 from chunking import clean_page_text
 from parsing.parsers import (
+    PDF_PAGE_REPARSERS,
     assign_chars_to_reading_items,
     build_page_text_from_reading_items,
     count_upward_block_jumps,
@@ -249,3 +250,15 @@ def test_hana_revision_continuation():
     assert "개정(안): 이 현저히 어려운 경우" in rows
     assert any(row.startswith("개정(안): ② 회원은") and "현행:" not in row for row in rows)
     assert any("①~③ <생략>, 개정(안): ① ~③ <현행과 동일>" in row for row in rows)
+
+
+# 세 재추출기가 모두 1부터 시작하는 원래 쪽 번호로 해당 쪽의 텍스트만 반환하는지 확인
+@pytest.mark.parametrize(("extractor", "extract"), PDF_PAGE_REPARSERS, ids=[name for name, _ in PDF_PAGE_REPARSERS])
+def test_extract_pdf_page(tmp_path, extractor, extract):
+    pdf_path = tmp_path / "pages.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((72, 72), "First page")
+        pdf.new_page().insert_text((72, 72), "Second page")
+        pdf.save(pdf_path)
+
+    assert extract(pdf_path, 2).strip() == "Second page"

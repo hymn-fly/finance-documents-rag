@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-11-30 — 문서 파싱을 LangGraph로 전환
+
+**What**
+- 기본 파싱과 판정 후 필요한 PDF 재추출·OCR 캐시 분기를 병렬 실행하고, 선택된 분기 결과를 한 번 합류. OCR 캐시는 원본 SHA-256 검증 후 사용하며, 재추출·OCR에서 통과하지 못한 쪽은 LLM 인터페이스로 전달.
+- 통과한 쪽만 원래 쪽 번호로 청킹. 문서 리포트는 재추출·OCR 대상, LLM 시도, 최종 실패 쪽을 집계하고, 쪽별 리포트는 채택한 추출기와 시도 순서를 기록.
+
+**Why**
+- 일부 쪽의 추출 실패 때문에 복구 가능한 쪽을 버리지 않으면서 최종 텍스트의 출처를 확인하기 위해.
+
+**Changed files**
+- `src/parsing/`, `src/graph/`, `src/schemas.py`, `src/run_parse_documents.py`, `src/chunking.py`, `src/analysis/`의 파싱 모듈 사용 스크립트, `pyproject.toml`, `uv.lock`, 파싱 관련 테스트.
+
+**Verify**
+- 폴더 이동 직후 기존 테스트 82개 통과. `law_fcpa_xml`과 `knia_3500_scan`의 결과 파일 6개를 실행 시간 열을 제외하고 이동 전과 비교.
+- `uv run --locked pytest -q` 110개 통과. 분기, 병렬 합류 1회, 쪽 번호 유지, SHA-256 불일치 및 누락 캐시, LLM 실패를 검증.
+- `uv run python src/run_parse_documents.py --only knia_3500_scan degraded_kbstar_deposit_2021 degraded_hana_mortgage_2025` 실행. `knia_3500_scan`은 OCR 캐시로 8쪽 복구 후 청크 9개 생성. 열화 문서 두 건은 원본 PDF가 없어 건너뜀.
+
 ## 2026-11-26 — PDF 읽기 순서와 글자 추출 결합
 
 **What**

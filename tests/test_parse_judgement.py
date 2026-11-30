@@ -8,10 +8,12 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
-from parsing import parse_judgement
+from chunking import chunk_document
+from graph import parse_graph
+from parsing import parse_judgement, parsers
 import run_parse_documents
 from parsing.parse_judgement import judge_page, judge_parsed_result, save_parse_page_report_csv, save_parse_report_csv
-from run_parse_documents import chunk_pass_pages, parse_document_with_default_parser
+from parsing.parsers import parse_document_with_default_parser, DEFAULT_PDF_PARSER_NAME
 from schemas import DocumentRecord, DocumentRunReport, PageImageInfo, ParseResult, PdfPageText, TextQualityMetrics
 from parsing.text_quality import compute_long_hangul_run_ratio, compute_text_quality_metrics, strip_markdown_table_syntax
 
@@ -143,7 +145,7 @@ def test_judge_result_page_mismatch(monkeypatch, capsys):
 
     assert report.verdict == "ocr"
     assert (report.usable_page_count, report.ocr_page_count) == (1, 1)
-    assert [(page.page, page.verdict, page.has_image, page.image_count) for page in report.pages] == [
+    assert [(page.page, page.verdict, page.has_image, page.image_count) for page in report.page_reports] == [
         (1, "ocr", True, 2),
         (2, "pass", False, 0),
     ]
@@ -151,7 +153,7 @@ def test_judge_result_page_mismatch(monkeypatch, capsys):
 
 
 # pass 쪽만 원래 쪽 번호로 청킹하고, 제외된 쪽을 건너 조항을 잇지 않는지 확인
-def test_chunk_pass_pages_excluded(monkeypatch, tmp_path):
+def test_chunk_skips_unusable_pages(monkeypatch, tmp_path):
     # The third page starts with a continuation before its first heading.
     document = DocumentRecord(doc_id="mixed", format="pdf", path=Path("mixed.pdf"))
     first_page = "제11조(보험수익자의 지정) 보험수익자는 계약자가 정할 수 있습니다."
@@ -170,12 +172,12 @@ def test_chunk_pass_pages_excluded(monkeypatch, tmp_path):
 
     # OCR and reparse pages both stay out of the chunk spans.
     report = judge_parsed_result(document, parse_result)
-    chunks = chunk_pass_pages(document, parse_result, report)
+    chunks = chunk_document(document, parse_result, usable_pages={1, 3})
 
     # Article 11 cannot absorb the prefix from page 3 across the gap.
     assert report.verdict == "reparse"
     assert report.reasons == ["재추출 필요 1쪽", "OCR 필요 1쪽"]
-    assert [page.verdict for page in report.pages] == ["pass", "ocr", "pass", "reparse"]
+    assert [page.verdict for page in report.page_reports] == ["pass", "ocr", "pass", "reparse"]
     assert [(chunk.article, chunk.page_start, chunk.page_end) for chunk in chunks] == [
         ("제11조", 1, 1), ("", 3, 3), ("제12조", 3, 3),
     ]
@@ -198,7 +200,7 @@ def test_failed_pdf_parse_report(monkeypatch, tmp_path):
     def fail_to_parse_pdf(path: Path) -> list[PdfPageText]:
         raise ValueError("unreadable PDF")
 
-    monkeypatch.setattr(run_parse_documents, "parse_pdf_with_pymupdf_layout_and_pdfplumber_text", fail_to_parse_pdf)
+    monkeypatch.setattr(parsers, "parse_pdf_with_pymupdf_layout_and_pdfplumber_text", fail_to_parse_pdf)
     parse_result = parse_document_with_default_parser(document)
     report = judge_parsed_result(document, parse_result)
 
@@ -206,7 +208,7 @@ def test_failed_pdf_parse_report(monkeypatch, tmp_path):
     assert not parse_result.succeeded
     assert report.verdict == "reparse"
     assert report.reasons == ["파싱 실패: ValueError: unreadable PDF"]
-    assert chunk_pass_pages(document, parse_result, report) == []
+    assert chunk_document(document, parse_result, usable_pages=set()) == []
 
     # The document report includes the failure, and the page report leaves the page number blank.
     document_csv = tmp_path / "parse_report.csv"
@@ -222,7 +224,7 @@ def test_failed_pdf_parse_report(monkeypatch, tmp_path):
     assert row["reparse_pages"] == row["ocr_pages"] == "[]"
     with page_csv.open(encoding="utf-8-sig", newline="") as report_file:
         row, = csv.DictReader(report_file)
-    assert (row["doc_id"], row["parser"], row["page"], row["doc_verdict"]) == ("bad", run_parse_documents.DEFAULT_PDF_PARSER_NAME, "", "reparse")
+    assert (row["doc_id"], row["parser"], row["page"], row["doc_verdict"]) == ("bad", DEFAULT_PDF_PARSER_NAME, "", "reparse")
 
 
 # --only 실행 시 문서별·페이지별 CSV와 청크 파일의 수치가 일치하는지 확인
@@ -236,7 +238,7 @@ def test_main_saves_reports(monkeypatch, tmp_path):
     second_page = "표지"
     monkeypatch.setattr(run_parse_documents, "load_document_records_from_csv", lambda path: [document, unselected])
     monkeypatch.setattr(
-        run_parse_documents, "parse_pdf_with_pymupdf_layout_and_pdfplumber_text",
+        parsers, "parse_pdf_with_pymupdf_layout_and_pdfplumber_text",
         lambda path: [
             PdfPageText(page=1, text=first_page, reading_order="stream"),
             PdfPageText(page=2, text=second_page, reading_order="xy_cut"),
@@ -246,6 +248,8 @@ def test_main_saves_reports(monkeypatch, tmp_path):
         PageImageInfo(page=1, image_count=0, has_image=False),
         PageImageInfo(page=2, image_count=1, has_image=True),
     ])
+
+    monkeypatch.setattr(parse_graph, "load_document_ocr_cache", lambda document: None)
 
     # Redirect all CLI outputs and run only the selected document.
     chunks_path = tmp_path / "chunks.jsonl"
@@ -264,17 +268,24 @@ def test_main_saves_reports(monkeypatch, tmp_path):
         page_rows = list(csv.DictReader(report_file))
     chunks = [json.loads(line) for line in chunks_path.read_text(encoding="utf-8").splitlines()]
     assert report["doc_id"] == document.doc_id
-    assert report["doc_verdict"] == "ocr"
-    assert report["doc_reasons"] == "OCR 필요 1쪽"
-    assert report["total_chars"] == str(len(first_page) + len(second_page))
+    assert report["doc_verdict"] == "pass"
+    assert report["doc_reasons"] == "복구 실패 1쪽"
+    assert report["total_chars"] == str(len(first_page))
     assert report["chunk_count"] == str(len(chunks)) == "1"
     assert report["page_count"] == str(len(page_rows)) == "2"
     assert (report["usable_page_count"], report["ocr_page_count"], report["reparse_page_count"]) == ("1", "1", "0")
     assert json.loads(report["ocr_pages"]) == [2]
     assert report["reparse_pages"] == "[]"
+    assert report["llm_page_count"] == report["fail_page_count"] == "1"
+    assert json.loads(report["llm_pages"]) == json.loads(report["fail_pages"]) == [2]
     assert [(row["doc_id"], row["page"], row["page_verdict"]) for row in page_rows] == [
-        (document.doc_id, "1", "pass"), (document.doc_id, "2", "ocr"),
+        (document.doc_id, "1", "pass"), (document.doc_id, "2", "fail"),
     ]
     assert [row["page_reading_order"] for row in page_rows] == ["stream", "xy_cut"]
+    assert {row["extractor"] for row in page_rows} == {DEFAULT_PDF_PARSER_NAME}
+    assert json.loads(page_rows[1]["attempted_extractors"]) == [
+        DEFAULT_PDF_PARSER_NAME, "ocr_cache", "llm",
+    ]
+    assert "LLM 복구 미구현" in page_rows[1]["page_reasons"]
     assert "page_parser_names" not in chunks[0]["meta"]
-    assert chunks[0]["meta"]["parser_name"] == run_parse_documents.DEFAULT_PDF_PARSER_NAME
+    assert chunks[0]["meta"]["parser_name"] == DEFAULT_PDF_PARSER_NAME
