@@ -10,8 +10,9 @@ Usage: uv run python src/build_pdf_parse_summary.py   (run run_parse_documents.p
 import csv
 from pathlib import Path
 
-from run_parse_documents import PAGE_SEPARATOR, PARSED_OUTPUT_DIR, PDF_PARSERS, load_document_records_from_csv, DOCUMENTS_CSV_PATH
 from parsing.text_quality import compute_text_quality_metrics  # noqa: F401  (re-exported for build_pdf_parse_detail)
+from pdf_parsers import PDF_PARSERS
+from run_parse_documents import DOCUMENTS_CSV_PATH, PAGE_SEPARATOR, PARSED_OUTPUT_DIR, load_document_records_from_csv
 
 SUMMARY_CSV_PATH = PARSED_OUTPUT_DIR / "parsed_summary_pdf.csv"
 METRIC_COLUMN_NAMES = ["chars", "whitespace_ratio", "hangul_ratio", "broken_char_ratio"]

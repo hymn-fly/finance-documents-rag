@@ -11,7 +11,8 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from build_pdf_parse_detail import DETAIL_CSV_PATH
-from run_parse_documents import PARSED_OUTPUT_DIR, PDF_PARSERS
+from pdf_parsers import PDF_PARSERS
+from run_parse_documents import PARSED_OUTPUT_DIR
 
 PLOT_OUTPUT_DIR = PARSED_OUTPUT_DIR / "plots"
 RATIO_METRICS = {

@@ -8,7 +8,8 @@ Usage: uv run python src/build_pdf_parse_detail.py   (run run_parse_documents.py
 import csv
 
 from build_pdf_parse_summary import METRIC_COLUMN_NAMES, compute_text_quality_metrics
-from run_parse_documents import DOCUMENTS_CSV_PATH, PAGE_SEPARATOR, PARSED_OUTPUT_DIR, PDF_PARSERS, load_document_records_from_csv
+from pdf_parsers import PDF_PARSERS
+from run_parse_documents import DOCUMENTS_CSV_PATH, PAGE_SEPARATOR, PARSED_OUTPUT_DIR, load_document_records_from_csv
 
 DETAIL_CSV_PATH = PARSED_OUTPUT_DIR / "parsed_detail_pdf.csv"
 
