@@ -1,6 +1,7 @@
 **/__pycache__/**
 .DS_Store
 .env
+*.png
 
 ## data folder
 data/parsed/
