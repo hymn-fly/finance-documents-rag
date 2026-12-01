@@ -1,5 +1,126 @@
 # CHANGELOG
 
+## 2026-12-01 — 열린 PDF 표 보완과 단일 열 판정
+
+- `complete_open_sided_table()`에서 기존 표보다 30pt 이상 뻗은 가로 구분선이 세 개 이상이면 확장을 시도한다. 원래 표를 가로지르는 안쪽 구분선을 보존하고, 행 높이의 90% 이상을 덮는 세로선과 양 끝을 경계로 사용한다. 명시 경계에서 표가 하나로 검출되고, 서로 다른 값이 두 칸 이상 있는 행과 기존 표 밖의 텍스트가 확인되면 보완을 적용한다.
+- `extract_table_regions_as_sentences()`는 모든 후보를 먼저 보완하고, 보완된 표에 포함된 후보와 단일 열 본문 박스를 차례로 제외한 뒤 행 문장으로 변환한다. 오른쪽이나 왼쪽 일부만 감지된 표에서 항목과 설명을 같은 행에 담기 위해 이 순서를 적용했다.
+- 변경 파일은 `src/parsing/{schemas,pdf_tables,parsers}.py`, `tests/test_parsers.py`다. 카카오 5쪽, 삼성화재 실손 16쪽, iM 가계대출 2·7쪽, KB 약관 7·10쪽과 뒤에서 보완된 표에 포함된 앞선 후보의 제거를 검증했다. 전체 테스트 147개가 통과했다.
+- 원본이 있는 문서 49개를 파싱해 `data/parsed/`의 텍스트와 보고서, `data/chunks/chunks.jsonl`을 갱신했다. 원본이 없는 `degraded_hana_mortgage_2025`와 `degraded_kbstar_deposit_2021`은 건너뛰었다.
+- 스키마 이동 직후의 파싱 결과와 PDF 30개 1,359쪽을 대조했다. 기본 파서의 보완 표는 25건이고, 최종 페이지 텍스트는 17쪽에서 바뀌었다. 출력 필드가 `열 1` 하나인 표 문장은 54개에서 53개로, 청크는 4,438개에서 4,424개로 줄었다.
+- 알려진 한계로 카카오 정기예금 1쪽과 DB 실손 18쪽에는 병합 셀에 걸친 행·열 관계가 일부 복원되지 않는다.
+
+## 2026-12-01 — 실제 페이지 간격으로 쪽 번호 확인
+
+**What**
+- 페이지 위·아래 세 줄에서 같은 쪽 번호 형식의 `표기 번호 − 실제 페이지 번호`를 페이지당 한 번 집계. 가장 많이 일치한 차이가 동률이면 보존. 번호 단독 줄은 2쪽부터, 문구를 동반한 번호는 기존 최소 3쪽과 30% 기준을 충족할 때 제거.
+- 번호 표식에서 현재 쪽 번호만 비교 키로 바꾸고 `12 / 30`의 전체 쪽 수나 일반 문구의 숫자는 유지. 일반 반복 줄은 공백을 정리한 텍스트로 비교.
+
+**Why**
+- 기존 숫자 단독 줄 제거가 표의 `41`과 본문의 `p.25` 같은 참조에도 적용됐기 때문.
+
+**Changed files**
+- `src/parsing/chunking.py`, `tests/test_chunking.py`, `CHANGELOG.md`. 기존 JSONL 두 곳의 레이아웃 파서 청크를 재생성.
+
+**Verify**
+- `find_page_number_offsets()`와 `find_page_number_lines()`에서 일정한 차이, 누락된 페이지의 간격, 오름차순이지만 간격이 다른 값과 표 숫자 보존을 확인. `uv run --locked pytest -q` 142개 통과.
+- 동일한 `pymupdf_layout_pdfplumber_text` 파싱본 30개에서 반복 제거 적용 전과 최종 결과를 대조. 기존 제거 줄 중 179줄을 보존하고 반복 머리말·꼬리말 213줄을 추가 제거. `knia_18259`의 번호 포함 꼬리말 25줄 제거와 `knia_3500_scan` 3쪽의 `41` 보존을 확인.
+
+## 2026-12-01 — PDF 표로 감지된 본문 박스 제외
+
+**What**
+- 행마다 비어 있지 않은 셀 텍스트를 양끝 공백 제거 후 중복 없이 센다. 모든 행에서 그 수가 1 이하인 후보는 표 영역을 만들기 전에 건너뛰어 기존 본문 추출 흐름으로 읽는다.
+
+**Why**
+- `knia_18259` 10쪽에서 맞닿은 음영 본문과 겹친 용어 박스가 16행 2열 표로 변환되면서 조문에 `열 1:`이 붙고 용어 설명이 중복됐다.
+
+**Changed files**
+- `src/parsing/pdf_tables.py`, `src/parsing/parsers.py`, `tests/test_parsers.py`, `CHANGELOG.md`.
+- `data/parsed/knia_18259_*.txt` 3개를 재생성했다. 현재 기본 파서 결과는 10~15쪽만 바뀌었고, 비교용 두 파서 결과는 이전 파일과 일치했다.
+
+**Verify**
+- `count_distinct_filled_cells_in_row()`와 `extract_page_text_with_pymupdf_layout()`을 검증했다. `uv run --locked pytest -q` 140개 통과.
+- `knia_18259`는 21개 → 10개. 10쪽 제8조와 `【통신판매계약】`이 본문으로 나오고, 4쪽의 8열 표 두 개, 7쪽 공제금액 표, 12쪽의 7열 표 두 개와 20쪽 적립이율 표가 유지됐다. 12쪽 연금수령한도 수식은 본문 추출 후 해당 제목보다 먼저 나온다.
+- `data/raw`와 `data/bundled`의 PDF 30개, 1,359쪽에서 `find_tables()` 후보 1,384개를 비교했다. 실제 표 문장을 생성하는 영역은 1,192개 → 838개였다. `knia_18259`를 제외하면 1,171개 → 828개다. 유지된 모든 영역의 행 문장이 기존과 일치했다.
+- [기존 표 유형 조사](doc/problem_solving_history.md#2026-11-30--감지된-표의-유형-정리-처리-방식-미적용)의 유형을 기준으로 대조했다. 일반 격자(ABL 54쪽, 하나 주택담보대출 9쪽 상환표), 숫자 중심, 긴 문장 셀은 모두 유지됐다. NH 항목-설명, DB 17쪽 `구분 / 필요서류 / 비고` 머리행, 실손 표준약관 지급률·점수와 긴 보상 문장, 하나카드 개정 비교표도 확인했다.
+- 제외된 354개는 1열 박스 264개, 1행 띠 53개, 병합 셀이 많은 영역 18개, 빈 칸이 많은 영역 17개, 2열 항목-설명으로 분류된 영역 2개였다. 부분 감지된 실제 표도 포함된다. 카카오뱅크 정기예금 5쪽의 왼쪽 항목만 감지된 영역은 일반 본문에서 설명과 이어졌고, 신한 오락실 적금 3쪽은 금리 그래프에서 감지된 영역이 제외돼도 상위 표에서 읽혀 페이지 출력이 같았다. DB 17쪽의 일부 본문 줄은 배치가 달라졌다.
+
+| 표 영역 수가 바뀐 문서 | 적용 전 → 적용 후 |
+|---|---:|
+| `abl_cancer_2404` | 218 → 76 |
+| `db_silson_2101` | 98 → 48 |
+| `hana_credit_terms_2024_table` | 2 → 1 |
+| `kakao_deposit_2026` | 13 → 4 |
+| `kakao_deposit_special_2019` | 10 → 3 |
+| `kakao_deposit_terms_2024` | 1 → 0 |
+| `kbstar_deposit_2021` | 16 → 12 |
+| `knia_18259` | 21 → 10 |
+| `knia_7000` | 59 → 52 |
+| `sf_realestate_loan_2026` | 30 → 15 |
+| `sf_silson_2605` | 143 → 88 |
+| `shinhan_orakssil_2025` | 13 → 11 |
+| `sonsa_silson_std_2024` | 73 → 64 |
+| `law_silson_std` | 390 → 349 |
+
+## 2026-12-01 — 반복 머리말·꼬리말 제거
+
+**What**
+- 목차를 제거한 사용 가능 페이지의 위·아래 세 줄에서 40자 이하 비교 키를 페이지당 한 번씩 집계. 최소 3쪽과 30% 기준을 모두 만족하는 키의 원문 줄을 가장자리에서 제거.
+- 공백·숫자 정규화는 비교 키 생성에 사용. 조문 헤더, 검증 중 확인한 표 제목과 하이픈 가림 줄을 보호하고, 기존 쪽 번호 줄 제거와 빈 줄 정리 뒤에 청크 오프셋을 계산.
+
+**Why**
+- `- 10 - KB손해보험`처럼 쪽 번호가 문서명과 함께 나오는 줄을 청크에서 제거하면서 본문 숫자와 공백을 보존하기 위해.
+
+**Changed files**
+- `src/parsing/chunking.py`, `tests/test_chunking.py`, `CHANGELOG.md`.
+
+**Verify**
+- `find_repeated_header_footer_keys()`, `remove_repeated_header_footer_lines()`, `chunk_document()`의 정규화, 반복 기준, 원문 보존 및 원래 쪽 번호를 테스트. `uv run --locked pytest -q` 135개 통과.
+- `data/parsed` 파싱본 113개에서 제거 키와 원문 줄을 검토. 기존 문서 범위로 청크 JSONL 두 곳을 재생성하고 `knia_18259`의 번호가 붙은 `KB손해보험` 꼬리말이 청크에서 26회에서 0회로 줄었음을 확인. 전체 청크는 4,440개에서 4,433개로 변경.
+
+## 2026-12-01 — 검색 함수를 평가 함수에 주입
+
+**What**
+- `main()`에서 검색 개수와 컬렉션 이름을 `functools.partial`로 묶어 `evaluate_question_retrieval()`에 전달.
+
+**Why**
+- 평가 함수가 질문 문자열만 넘겨 검색을 호출할 수 있도록 검색 설정을 진입점으로 이동.
+
+**Changed files**
+- `src/run_evaluate_retrieval.py`.
+
+**Verify**
+- 고정 검색 결과로 CLI의 컬렉션 전달, 결과 개수 제한, Recall@5 계산을 확인.
+
+## 2026-12-01 — 검색 평가에 MRR과 Recall@5 추가
+
+**What**
+- 문항별 결과에 `reciprocal_rank`와 `recall_at_5`를 추가하고, CLI 요약에 문항 평균 MRR과 Recall@5를 출력.
+- `top_k`가 5보다 작아도 Recall@5 계산에는 상위 5개까지 조회.
+
+**Why**
+- 첫 정답의 순위와 함께 상위 5개 결과가 전체 정답 청크를 얼마나 찾았는지 평가하기 위해.
+
+**Changed files**
+- `src/run_evaluate_retrieval.py`, `src/evaluation/retrieval_evaluation.py`, `src/evaluation/schemas.py`.
+
+**Verify**
+- 검색 결과를 고정해 여러 정답, 미검색 문항, `top_k < 5`, 문항 평균을 확인하고 `uv run --locked pytest -q` 실행.
+
+## 2026-12-01 — Golden question 스키마 확장
+
+**What**
+- `GoldenQuestion`에 seed 데이터의 근거, 답변 유형, 필터, 답변 가능 여부, 기준일과 메모 필드를 추가하고 기존 학생 질문의 `gold_chunk_ids`도 유지.
+- seed 근거의 문서 ID는 chunk ID와 다른 의미이므로 별도 모델로 보존. 향후 필드는 보존하도록 허용.
+
+**Why**
+- `seed_golden.jsonl`과 `student_q.jsonl`을 같은 질문 모델로 읽을 수 있도록.
+
+**Changed files**
+- `src/evaluation/schemas.py`.
+
+**Verify**
+- seed와 student JSONL의 모든 행을 같은 모델로 검증.
+
 ## 2026-11-30 — 골든 문항 기반 dense 검색 평가 추가
 
 **What**
