@@ -14,7 +14,7 @@ from parsing.text_quality import DOT_LEADER_PATTERN
 
 MAX_CHUNK_CHARS = 1200
 CHUNK_OVERLAP_CHARS = 200
-CHUNKS_JSONL_PATH = Path(__file__).resolve().parent.parent / "data" / "chunks" / "chunks.jsonl"
+CHUNKS_JSONL_PATH = Path(__file__).resolve().parent.parent.parent / "data" / "chunks" / "chunks.jsonl"
 PAGE_EDGE_LINE_COUNT = 3
 MAX_REPETITION_KEY_LENGTH = 40
 MIN_REPEATED_PAGES = 3
@@ -502,6 +502,7 @@ def chunk_document(
 
 def save_chunks_to_jsonl(chunks: list[Chunk], output_path: Path = CHUNKS_JSONL_PATH) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
+    print(output_path)
 
     with output_path.open("w", encoding="utf-8", newline="\n") as jsonl_file:
         for chunk in chunks:

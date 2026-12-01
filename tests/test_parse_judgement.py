@@ -1,7 +1,6 @@
 import csv
 import json
 from contextlib import nullcontext
-from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -227,8 +226,9 @@ def test_failed_pdf_parse_report(monkeypatch, tmp_path):
     assert (row["doc_id"], row["parser"], row["page"], row["doc_verdict"]) == ("bad", DEFAULT_PDF_PARSER_NAME, "", "reparse")
 
 
-# --only 실행 시 문서별·페이지별 CSV와 청크 파일의 수치가 일치하는지 확인
-def test_main_saves_reports(monkeypatch, tmp_path):
+# --only 실행 시 기본 및 지정 경로에 저장된 청크 수가 문서별·페이지별 CSV와 일치하는지 확인
+@pytest.mark.parametrize("use_custom_output", [False, True], ids=["default-output", "custom-output"])
+def test_main_saves_reports(monkeypatch, tmp_path, use_custom_output):
     # Set up a selected PDF with one usable page and one page requiring OCR.
     pdf_path = tmp_path / "mixed.pdf"
     pdf_path.touch()
@@ -252,14 +252,14 @@ def test_main_saves_reports(monkeypatch, tmp_path):
     monkeypatch.setattr(parse_graph, "load_document_ocr_cache", lambda document: None)
 
     # Redirect all CLI outputs and run only the selected document.
-    chunks_path = tmp_path / "chunks.jsonl"
+    default_chunks_path = tmp_path / "chunks.jsonl"
+    chunks_path = tmp_path / "custom output" / "subset.jsonl" if use_custom_output else default_chunks_path
     monkeypatch.setattr(run_parse_documents, "PARSED_OUTPUT_DIR", tmp_path)
-    monkeypatch.setattr(
-        run_parse_documents, "save_chunks_to_jsonl",
-        partial(run_parse_documents.save_chunks_to_jsonl, output_path=chunks_path),
-    )
-    monkeypatch.setattr("sys.argv", ["run_parse_documents.py", "--only", document.doc_id])
+    monkeypatch.setattr(run_parse_documents, "CHUNKS_JSONL_PATH", default_chunks_path)
+    output_arguments = ["--output", str(chunks_path)] if use_custom_output else []
+    monkeypatch.setattr("sys.argv", ["run_parse_documents.py", "--only", document.doc_id, *output_arguments])
     run_parse_documents.main()
+    assert default_chunks_path.exists() == (not use_custom_output)
 
     # The document row agrees with the counts in the page report and chunk file.
     with (tmp_path / "parse_report.csv").open(encoding="utf-8-sig", newline="") as report_file:

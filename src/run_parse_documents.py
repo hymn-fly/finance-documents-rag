@@ -1,15 +1,16 @@
 """Parse and chunk every file listed in data/documents.csv.
 
-Usage: uv run python src/run_parse_documents.py [--only DOC_ID ...]
+Usage: uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 Outputs: data/parsed/<doc_id>_<parser_name>.txt, data/parsed/parse_summary.csv,
-data/parsed/parse_report.csv, data/parsed/parse_page_report.csv, and data/chunks/chunks.jsonl.
+data/parsed/parse_report.csv, data/parsed/parse_page_report.csv, and the chunks JSONL file.
+The default chunks JSONL path is src/data/chunks/chunks.jsonl.
 """
 import argparse
 import csv
 from collections import Counter
 from pathlib import Path
 
-from parsing.chunking import save_chunks_to_jsonl
+from parsing.chunking import CHUNKS_JSONL_PATH, save_chunks_to_jsonl
 from graph.parse_graph import build_document_parse_graph, build_final_document_report
 from parsing.parse_judgement import save_parse_page_report_csv, save_parse_report_csv
 from schemas import Chunk, DocReport, DocumentRecord, DocumentRunReport, ParseResult
@@ -69,6 +70,9 @@ def log_verdict_distribution(doc_reports: list[DocReport]) -> None:
 def main() -> None:
     argument_parser = argparse.ArgumentParser()
     argument_parser.add_argument("--only", nargs="*", help="parse only these doc_ids")
+    argument_parser.add_argument(
+        "--output", type=Path, default=CHUNKS_JSONL_PATH, metavar="PATH", help="chunks JSONL output path",
+    )
     command_line_arguments = argument_parser.parse_args()
 
     # load records, optionally filtered by doc_id
@@ -104,7 +108,7 @@ def main() -> None:
     save_parse_summary_csv([run_report.parse_result for run_report in run_reports])
     save_parse_report_csv(run_reports, PARSED_OUTPUT_DIR / "parse_report.csv")
     save_parse_page_report_csv(doc_judgements, PARSED_OUTPUT_DIR / "parse_page_report.csv")
-    save_chunks_to_jsonl(all_chunks)
+    save_chunks_to_jsonl(all_chunks, output_path=command_line_arguments.output)
     log_verdict_distribution(doc_judgements)
 
 
