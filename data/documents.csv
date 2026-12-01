@@ -1,4 +1,4 @@
-doc_id,doc_type,issuer,product,generation,effective_from,effective_to,review_expiry,category,path,format,pages,chars,chars_per_page,best_parser,quality,handling,difficulty,traits_measured,empty_pages,scan_pages,blank_pages,broken_ratio_page_max,density_cv,tables_in_sample,synthetic_degraded,license,sessions,purpose
+﻿doc_id,doc_type,issuer,product,generation,effective_from,effective_to,review_expiry,category,path,format,pages,chars,chars_per_page,best_parser,quality,handling,difficulty,traits_measured,empty_pages,scan_pages,blank_pages,broken_ratio_page_max,density_cv,tables_in_sample,synthetic_degraded,license,sessions,purpose
 law_silson_std_pdf,표준약관,법제처,실손의료보험,5세대,2026-05-06,,,법령,data/bundled/law_silson_std.pdf,pdf,492,378165,768.6,pymupdf,국소깨짐,55쪽 재시도 후 사람 확인,4,국소깨짐|빈페이지|공백소실|표중심,1,0,1,0.07626,0.215,3,false,공공누리 1유형,"1,2,3,4,5,6",인덱싱-정본
 law_silson_std_hwp,표준약관,법제처,실손의료보험,5세대,2026-05-06,,,법령,data/bundled/law_silson_std.hwp,binary_office,,0,,unsupported,정상텍스트,직접 파싱,1,,,,,,,,false,공공누리 1유형,"2,3",사람검토큐
 law_fcpa_xml,법령,법제처,금융소비자보호법,,,,,법령,data/bundled/law_fcpa.xml,xml,,64532,,xml,정상텍스트,직접 파싱,1,,,,,,,,false,공공누리 1유형,"1,5,7",인덱싱-법령
