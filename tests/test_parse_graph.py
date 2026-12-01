@@ -9,7 +9,8 @@ from graph import parse_graph
 from graph.schemas import PageExtraction
 from parsing import ocr_cache, parse_judgement
 from parsing.parsers import DEFAULT_PDF_PARSER_NAME
-from schemas import DocumentRecord, PageImageInfo, ParseResult
+from parsing.schemas import PageImageInfo
+from schemas import DocumentRecord, ParseResult
 
 GOOD_TEXT = "제11조(보험수익자의 지정) 보험수익자는 계약자가 정할 수 있습니다."
 BROKEN_TEXT = "(cid:23)" * 5

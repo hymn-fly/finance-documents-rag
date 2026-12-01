@@ -1,6 +1,6 @@
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -42,80 +42,8 @@ class ParseResult(BaseModel):
     error_message: str = ""
 
 
-class PdfLayoutBox(BaseModel, frozen=True):
-    x0: float
-    top: float
-    x1: float
-    bottom: float
-
-
-class LayoutGap(BaseModel):
-    start: float
-    end: float
-
-
-@dataclass(frozen=True)
-class PdfTableLine:
-    text: str
-    x0: float
-    top: float
-
-
-@dataclass(frozen=True)
-class PdfTableCell:
-    box: PdfLayoutBox
-    text: str
-
-
-class PdfTableRegion(BaseModel):
-    box: PdfLayoutBox
-    sentences: list[str]
-
-
-class OrderedBlockBoxes(BaseModel):
-    boxes: list[PdfLayoutBox]
-    reading_order: PageReadingOrder
-
-
-class PdfPageText(BaseModel):
-    page: int
-    text: str
-    reading_order: PageReadingOrder
-
-
-class PdfLayoutChar(TypedDict):
-    x0: float
-    top: float
-    x1: float
-    bottom: float
-    text: str
-
-
-@dataclass
-class PdfReadingItems:
-    block_chars: list[list[PdfLayoutChar]]
-    table_chars: list[list[PdfLayoutChar]]
-    table_indices_by_block: list[list[int]]
-
-
-class TextQualityMetrics(BaseModel):
-    """Character and token quality metrics for extracted text."""
-
-    total_chars: int
-    whitespace_ratio: float
-    hangul_ratio: float
-    broken_char_ratio: float
-    single_char_token_ratio: float
-    long_hangul_run_ratio: float
-
-
-type DocVerdict = Literal["pass", "reparse", "ocr", "fail"]
-
-
-class PageImageInfo(BaseModel):
-    page: int
-    image_count: int
-    has_image: bool
+# The parsing schemas import PageReadingOrder, which must be defined before this import.
+from parsing.schemas import DocVerdict, TextQualityMetrics  # noqa: E402
 
 
 class PageReport(BaseModel):
@@ -149,25 +77,6 @@ class DocumentRunReport:
     judgement: DocReport
     chunk_count: int
     default_judgement: DocReport | None = None
-
-
-class PageCharOffset(BaseModel):
-    """Half-open character range of a page within one article segment."""
-
-    page: int
-    start: int
-    end: int
-
-
-class ArticleSegment(BaseModel):
-    """Contiguous document text with its article and source page ranges."""
-
-    text: str
-    article: str
-    article_title: str
-    page_start: int
-    page_end: int
-    page_char_offsets: list[PageCharOffset]
 
 
 @dataclass

@@ -13,7 +13,8 @@ from parsing import parse_judgement, parsers
 import run_parse_documents
 from parsing.parse_judgement import judge_page, judge_parsed_result, save_parse_page_report_csv, save_parse_report_csv
 from parsing.parsers import parse_document_with_default_parser, DEFAULT_PDF_PARSER_NAME
-from schemas import DocumentRecord, DocumentRunReport, PageImageInfo, ParseResult, PdfPageText, TextQualityMetrics
+from parsing.schemas import PageImageInfo, PdfPageText, TextQualityMetrics
+from schemas import DocumentRecord, DocumentRunReport, ParseResult
 from parsing.text_quality import compute_long_hangul_run_ratio, compute_text_quality_metrics, strip_markdown_table_syntax
 
 

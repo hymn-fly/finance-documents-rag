@@ -19,7 +19,8 @@ from parsing.chunking import (
     split_pages_into_article_segments,
     split_segment_with_overlap,
 )
-from schemas import ArticleSegment, DocumentRecord, PageCharOffset, ParseResult
+from parsing.schemas import ArticleSegment, PageCharOffset
+from schemas import DocumentRecord, ParseResult
 
 
 # 앞 청크와의 중첩 때문에 길이 제한에 걸려도 표 행을 한 청크에 온전히 포함하는지 확인

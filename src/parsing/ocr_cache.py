@@ -3,13 +3,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
+from parsing.schemas import CachedOcrPage
 from schemas import DocumentRecord
 
 OCR_CACHE_DIR = Path(__file__).resolve().parents[2] / "data" / "ocr_cache"
-
-
-class CachedOcrPage(BaseModel):
-    text: str
 
 
 class DocumentOcrCache(BaseModel):

@@ -1,6 +1,6 @@
 import re
 
-from schemas import TextQualityMetrics
+from parsing.schemas import TextQualityMetrics
 
 MIN_CHARS_PER_PAGE = 20
 MIN_CHARS_FOR_RATIO_CHECKS = 100

@@ -1,17 +1,22 @@
-"""Convert positioned PDF table cells into self-contained row sentences."""
+"""Detect open-sided PDF tables and convert their cells into row sentences."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from statistics import median
+from operator import itemgetter
+from statistics import mean, median
 from typing import TYPE_CHECKING
 
-from schemas import PdfLayoutBox, PdfTableCell, PdfTableLine
+from pdfplumber.utils import cluster_objects
+
+from parsing.schemas import (
+    HorizontalSegment, NumericAlignment, PdfLayoutBox, PdfTableCell, PdfTableLine, RevisionBlock, RevisionRow,
+)
 
 if TYPE_CHECKING:
     from pdfplumber.page import Page
     from pdfplumber.table import Table
+    from pdfplumber.utils.typing import T_obj
 
 NUMBER_VALUE = re.compile(r"[+-]?\d[\d,]*(?:\.\d+)?\s*%?")
 NUMBERED_ITEM = re.compile(r"\d+\)\s*\S")
@@ -23,33 +28,17 @@ OLD_PARAGRAPH_REF = re.compile(r"<\s*현행\s*제\s*(\d+)\s*항과\s*같음\s*>"
 NEW_PARAGRAPH = re.compile(r"<\s*항\s*신설\s*>")
 SPAN_TOLERANCE = 1.5
 REVISION_ALIGNMENT_PT = 6.0
+PDFPLUMBER_X_TOLERANCE = 1.5
+ROW_LINE_MIN_EXTENSION_PT = 30
+ROW_LINE_MIN_COUNT = 3
+COLUMN_LINE_MIN_ROW_COVERAGE = 0.9
+SEPARATOR_MAX_THICKNESS_PT = 2
+EDGE_JOIN_TOLERANCE_PT = 3
 
 
-@dataclass(frozen=True)
-class NumericAlignment:
-    content_index: int
-    lines: list[PdfTableLine]
-    starts: list[int]
-
-
-@dataclass(frozen=True)
-class RevisionBlock:
-    text: str
-    top: float
-    article: str = ""
-    paragraph: str = ""
-    heading: bool = False
-
-
-@dataclass
-class RevisionRow:
-    current: RevisionBlock | None = None
-    proposal: RevisionBlock | None = None
-    note: RevisionBlock | None = None
-
-    @property
-    def top(self) -> float:
-        return min(block.top for block in (self.current, self.proposal, self.note) if block is not None)
+##############################################
+###   Table to sentence conversion         ###
+##############################################
 
 
 def normalize_horizontal_space(text: str) -> str:
@@ -427,3 +416,191 @@ def convert_table_to_sentences(table: Table, x_tolerance: float) -> list[str]:
             output.append(format_table_row(list(zip(labels, (format_cell_text(cell.text) for cell in cells), strict=True))))
 
     return output
+
+
+##############################################
+###   Single column table detection        ###
+##############################################
+
+
+def count_distinct_filled_cells_in_row(row: list[str | None]) -> int:
+    return len({cell.strip() for cell in row if cell is not None and cell.strip()})
+
+
+def is_single_column_table(table: Table, *, x_tolerance: float = PDFPLUMBER_X_TOLERANCE) -> bool:
+    rows = table.extract(x_tolerance=x_tolerance, keep_blank_chars=True)
+
+    return all(count_distinct_filled_cells_in_row(row) <= 1 for row in rows)
+
+
+##############################################
+###   Open sided table completion          ###
+##############################################
+
+
+def is_separator_edge(page: Page, edge: T_obj) -> bool:
+    page_left, page_top, page_right, page_bottom = page.bbox
+    if not (
+        edge["x0"] <= page_right and edge["x1"] >= page_left
+        and edge["top"] <= page_bottom and edge["bottom"] >= page_top
+    ):
+        return False
+
+    if edge["object_type"] == "line":
+        return True
+
+    # pdfplumber flattens rectangle edges but retains the source rectangle's points.
+    if edge["object_type"] != "rect_edge":
+        return False
+
+    cross_axis_index = 1 if edge["orientation"] == "h" else 0
+    cross_axis = [point[cross_axis_index] for point in edge["pts"]]
+
+    return max(cross_axis) - min(cross_axis) <= SEPARATOR_MAX_THICKNESS_PT
+
+
+def join_separator_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    joined: list[tuple[float, float]] = []
+    for start, end in sorted(intervals):
+        if joined and start <= joined[-1][1] + EDGE_JOIN_TOLERANCE_PT:
+            previous_start, previous_end = joined[-1]
+            joined[-1] = (previous_start, max(previous_end, end))
+        else:
+            joined.append((start, end))
+
+    return joined
+
+
+def join_collinear_horizontal_separators(page: Page) -> list[HorizontalSegment]:
+    separators = [edge for edge in page.horizontal_edges if is_separator_edge(page, edge)]
+    groups = cluster_objects(separators, itemgetter("top"), EDGE_JOIN_TOLERANCE_PT)
+
+    segments = []
+    for group in groups:
+        y = mean({edge["top"] for edge in group})
+        intervals = join_separator_intervals([(edge["x0"], edge["x1"]) for edge in group])
+        segments.extend(HorizontalSegment(y, start, end) for start, end in intervals)
+
+    return segments
+
+
+def find_inner_row_lines(table: Table, segments: list[HorizontalSegment]) -> list[HorizontalSegment]:
+    left, top, right, bottom = table.bbox
+    tolerance = EDGE_JOIN_TOLERANCE_PT
+
+    return [
+        segment for segment in segments
+        if top - tolerance <= segment.y <= bottom + tolerance
+        and segment.x0 <= left + tolerance and segment.x1 >= right - tolerance
+    ]
+
+
+def find_row_lines_extending_past_table(table: Table, segments: list[HorizontalSegment]) -> list[HorizontalSegment]:
+    left, _, right, _ = table.bbox
+
+    return [
+        segment for segment in find_inner_row_lines(table, segments)
+        if left - segment.x0 >= ROW_LINE_MIN_EXTENSION_PT or segment.x1 - right >= ROW_LINE_MIN_EXTENSION_PT
+    ]
+
+
+def find_column_lines_covering_rows(page: Page, row_lines: list[HorizontalSegment]) -> list[float]:
+    # Limit vertical evidence to the bounding box of the row segments.
+    left = min(line.x0 for line in row_lines)
+    right = max(line.x1 for line in row_lines)
+    top = min(line.y for line in row_lines)
+    bottom = max(line.y for line in row_lines)
+    minimum_height = (bottom - top) * COLUMN_LINE_MIN_ROW_COVERAGE
+    separators = [
+        edge for edge in page.vertical_edges
+        if left < edge["x0"] < right and edge["top"] < bottom and edge["bottom"] > top
+        and is_separator_edge(page, edge)
+    ]
+
+    # Join thin strokes across row boundaries before checking coverage.
+    columns = []
+    for group in cluster_objects(separators, itemgetter("x0"), EDGE_JOIN_TOLERANCE_PT):
+        intervals = join_separator_intervals([(edge["top"], edge["bottom"]) for edge in group])
+        if any(min(end, bottom) - max(start, top) >= minimum_height for start, end in intervals):
+            columns.append(mean({edge["x0"] for edge in group}))
+
+    return columns
+
+
+def has_words_outside_table(page: Page, table: Table, completed_box: PdfLayoutBox) -> bool:
+    left, _, right, _ = table.bbox
+    outside_spans = [(completed_box.x0, left), (right, completed_box.x1)]
+
+    return any(
+        page.crop((start, completed_box.top, end, completed_box.bottom), strict=False).extract_words()
+        for start, end in outside_spans if end - start > EDGE_JOIN_TOLERANCE_PT
+    )
+
+
+def complete_open_sided_table(
+    page: Page, table: Table, *, x_tolerance: float = PDFPLUMBER_X_TOLERANCE,
+) -> Table | None:
+    # Require several distinct separators that span the table and extend past its side.
+    segments = join_collinear_horizontal_separators(page)
+    extending_lines = find_row_lines_extending_past_table(table, segments)
+    if len({line.y for line in extending_lines}) < ROW_LINE_MIN_COUNT:
+        return None
+
+    # Extend the sides using the outer separators and keep full-width inner row breaks.
+    left = min(line.x0 for line in extending_lines)
+    right = max(line.x1 for line in extending_lines)
+    row_lines = find_inner_row_lines(table, segments)
+    row_positions = sorted({line.y for line in row_lines})
+    box = PdfLayoutBox(x0=left, top=row_positions[0], x1=right, bottom=row_positions[-1])
+    column_positions = [
+        position for position in find_column_lines_covering_rows(page, row_lines)
+        if left + EDGE_JOIN_TOLERANCE_PT < position < right - EDGE_JOIN_TOLERANCE_PT
+    ]
+
+    # Detect the new grid inside the completed region.
+    cropped_page = page.crop((box.x0, box.top, box.x1, box.bottom), strict=False)
+    candidates = cropped_page.find_tables({
+        "horizontal_strategy": "explicit",
+        "vertical_strategy": "explicit",
+        "explicit_horizontal_lines": row_positions,
+        "explicit_vertical_lines": [left, *column_positions, right],
+    })
+    if len(candidates) != 1 or is_single_column_table(candidates[0], x_tolerance=x_tolerance):
+        return None
+
+    # Accept the wider grid only if it recovers text from outside the original sides.
+    completed = candidates[0]
+    x0, top, x1, bottom = completed.bbox
+    completed_box = PdfLayoutBox(x0=x0, top=top, x1=x1, bottom=bottom)
+
+    return completed if has_words_outside_table(page, table, completed_box) else None
+
+
+def get_table_area(table: Table) -> float:
+    left, top, right, bottom = table.bbox
+
+    return (right - left) * (bottom - top)
+
+
+def table_contains_candidate(table: Table, candidate: Table) -> bool:
+    left, top, right, bottom = table.bbox
+    candidate_left, candidate_top, candidate_right, candidate_bottom = candidate.bbox
+    tolerance = EDGE_JOIN_TOLERANCE_PT
+
+    return (
+        left - tolerance <= candidate_left and top - tolerance <= candidate_top
+        and right + tolerance >= candidate_right and bottom + tolerance >= candidate_bottom
+    )
+
+
+def remove_tables_inside_completed_tables(tables: list[Table], completed_tables: list[Table]) -> list[Table]:
+    # Keep the largest completions when rounding makes two bounds nearly equal.
+    outer_tables = []
+    for table in sorted(completed_tables, key=get_table_area, reverse=True):
+        if not any(table_contains_candidate(outer, table) for outer in outer_tables):
+            outer_tables.append(table)
+
+    return [
+        table for table in tables
+        if table in outer_tables or not any(table_contains_candidate(outer, table) for outer in outer_tables)
+    ]

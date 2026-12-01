@@ -9,20 +9,24 @@ from pathlib import Path
 
 from typing import TYPE_CHECKING
 
-from parsing.pdf_tables import convert_table_to_sentences
-from schemas import (
-    DocumentRecord,
-    PageExtractor,
-    ParseResult,
+from parsing.pdf_tables import (
+    PDFPLUMBER_X_TOLERANCE,
+    complete_open_sided_table,
+    convert_table_to_sentences,
+    is_single_column_table,
+    remove_tables_inside_completed_tables,
+)
+from parsing.schemas import (
     LayoutGap, OrderedBlockBoxes, PdfLayoutBox, PdfLayoutChar, PdfPageText,
     PdfReadingItems, PdfTableRegion,
 )
+from schemas import DocumentRecord, PageExtractor, ParseResult
 
 if TYPE_CHECKING:
     from pdfplumber.page import Page as PlumberPage
+    from pdfplumber.table import Table
     from pymupdf import Page as MuPage
 
-PDFPLUMBER_X_TOLERANCE = 1.5
 UPWARD_JUMP_TOLERANCE_PT = 5
 JUMBLED_PAGE_MIN_JUMPS = 3
 WIDE_BOX_MIN_WIDTH_RATIO = 0.6
@@ -156,9 +160,20 @@ def order_block_boxes_for_reading(
 def extract_table_regions_as_sentences(
     pl_page: PlumberPage, *, x_tolerance: float = PDFPLUMBER_X_TOLERANCE,
 ) -> list[PdfTableRegion]:
-    tables = pl_page.find_tables()
+    # Complete all candidates before checking whether one contains another.
+    tables = []
+    completed_tables: list[Table] = []
+    for table in pl_page.find_tables():
+        completed = complete_open_sided_table(pl_page, table, x_tolerance=x_tolerance)
+        if completed is not None:
+            completed_tables.append(completed)
+        tables.append(completed or table)
 
-    # Keep only nonempty regions so empty borders do not swallow body text.
+    # Leave single-column boxes in the normal body text flow.
+    tables = remove_tables_inside_completed_tables(tables, completed_tables)
+    tables = [table for table in tables if not is_single_column_table(table, x_tolerance=x_tolerance)]
+
+    # Keep only regions that produced row sentences.
     regions = []
     for table in tables:
         sentences = convert_table_to_sentences(table, x_tolerance)

@@ -18,7 +18,7 @@ from parsing.parsers import (
     sort_block_boxes_by_xy_cut,
 )
 from parsing.pdf_tables import convert_table_to_sentences, get_score_row_starts
-from schemas import PdfLayoutBox, PdfLayoutChar, PdfTableCell, PdfTableLine, PdfTableRegion
+from parsing.schemas import PdfLayoutBox, PdfLayoutChar, PdfTableCell, PdfTableLine, PdfTableRegion
 
 
 def make_box(x0: float, top: float, x1: float, bottom: float) -> PdfLayoutBox:
@@ -190,6 +190,87 @@ def read_pdf_page(document: str, page_number: int, *, directory: str = "raw"):
 
     with pymupdf.open(path) as mu_pdf, pdfplumber.open(path) as pl_pdf:
         return extract_page_text_with_pymupdf_layout(mu_pdf[page_number - 1], pl_pdf.pages[page_number - 1])
+
+
+# 없는 셀과 공백뿐인 셀은 무시하고 양끝 공백이 다른 중복 문구는 한 번만 세는지 확인
+def test_count_distinct_filled_cells():
+    assert pdf_tables.count_distinct_filled_cells_in_row([None, "", " \n", "설명", " 설명\n"]) == 1
+    assert pdf_tables.count_distinct_filled_cells_in_row(["항목", "설명"]) == 2
+
+
+# 뒤에서 보완된 큰 표가 앞에서 발견된 작은 후보를 포함하면 작은 후보를 제거하는지 확인
+def test_drop_candidate_inside_later_table():
+    contained = SimpleNamespace(bbox=(10, 10, 20, 20))
+    separate = SimpleNamespace(bbox=(40, 40, 50, 50))
+    completed = SimpleNamespace(bbox=(0, 0, 30, 30))
+
+    assert pdf_tables.remove_tables_inside_completed_tables(
+        [contained, separate, completed], [completed],
+    ) == [separate, completed]
+
+
+# KB 약관 10쪽에서 중복된 용어 박스는 한 번만 나오고 제8조는 본문 순서로 이어지는지 확인
+def test_knia_shaded_article_as_text():
+    page = read_pdf_page("knia_18259", 10)
+    article_text = page.text.split("제8조(약관교부 및 설명의무 등)", 1)[1]
+
+    assert "열 1:" not in page.text
+    assert "계약자에게약관의중요한내용을설명하여야하며,청약후에지체없이" in "".join(article_text.split())
+    assert article_text.index("1. 인터넷 홈페이지") < article_text.index("2. 전화를 이용하여")
+    assert article_text.endswith("【통신판매계약】\n전화·우편·인터넷 등 통신수단을 이용하여 체결하는 계약을 말합니다.")
+    assert page.text.count("【통신판매계약】") == 1
+
+
+# KB 약관 7쪽에서 실제 공제금액 표의 열 이름과 0원 값이 모두 행 문장에 남는지 확인
+def test_knia_expense_table_preserved():
+    page = read_pdf_page("knia_18259", 7)
+
+    assert "구분: 보험관계 비용, 목적: 계약 체결 비용, 목적: 판매보수, 시기: 매월, 비용:" in page.text
+    assert "경과시점: 해지공제금액 (만원), 1년: 27, 2년: 22, 3년: 18, 4년: 13, 5년: 9, 6년: 4, 7년: 0" in page.text
+
+
+# DB 약관 17쪽에서 한 행만 감지된 표 머리글과 두 열의 실제 청구서류 행이 남는지 확인
+def test_db_claim_table_preserved():
+    page = read_pdf_page("db_silson_2101", 17)
+
+    assert page.text.splitlines().count("열 1: 구분, 열 2: 필요서류, 열 3: 비고") == 2
+    assert "열 1: 3만원 초과 10만원 이하, 열 2: - 진료비계산영수증" in page.text
+
+
+# 카카오 정기예금 5쪽에서 오른쪽 열린 표를 보완해 해지 항목과 설명이 한 행으로 이어지는지 확인
+def test_kakao_open_right_table():
+    page = read_pdf_page("kakao_deposit_2026", 5)
+
+    assert "열 1: 계약의 해지, 열 2: 모바일앱을 통해 해지 (자동해지 또는 직접해지 가능)" in page.text
+    assert "열 1: 연계∙제휴서비스 제공, 열 2: 해당없음" in page.text
+
+
+# 삼성화재 실손 16쪽에서 3열로 보완해 필요서류와 발급처가 한 행에 나오는지 확인
+def test_sf_silson_open_three_columns():
+    page = read_pdf_page("sf_silson_2605", 16)
+
+    assert any(
+        line.startswith("보장: 입원, 필요서류:") and line.endswith("발급처: 의료기관")
+        for line in page.text.splitlines()
+    )
+
+
+# iM 가계대출 7쪽에서 왼쪽 열린 표를 보완해 연체기간과 연체이자가 같은 행에 나오는지 확인
+def test_im_open_left_table():
+    page = read_pdf_page("im_household_2025", 7)
+
+    assert any(
+        line.startswith("연체기간: 연체발생 ~ 1개월분, 계산방법:") and line.endswith("연체이자: 800,000원")
+        for line in page.text.splitlines()
+    )
+
+
+# iM 가계대출 2쪽에서 안쪽 구분선이 남아 고객부담과 회사부담이 각각 별도 행으로 나오는지 확인
+def test_im_inner_table_row_preserved():
+    page = read_pdf_page("im_household_2025", 2)
+    burden_rows = [line for line in page.text.splitlines() if line.startswith("대출금액:") and "부담" in line]
+
+    assert [line.split(",")[0] for line in burden_rows] == ["대출금액: 고객부담", "대출금액: 회사부담"]
 
 
 # DB 약관 10쪽에서 두 단이 섞이지 않고 90일 면책 문구의 띄어쓰기가 유지되는지 확인

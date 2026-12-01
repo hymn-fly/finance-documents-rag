@@ -5,17 +5,15 @@ import json
 from collections import Counter
 from pathlib import Path
 
+from parsing.schemas import DocVerdict, PageImageInfo, TextQualityMetrics
 from schemas import (
     DocReport,
-    DocVerdict,
     DocumentRecord,
     DocumentRunReport,
-    PageImageInfo,
     PageReadingOrder,
     PageReport,
     PageVerdict,
     ParseResult,
-    TextQualityMetrics,
 )
 from parsing.text_quality import (
     MAX_BROKEN_CHAR_RATIO,
