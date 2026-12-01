@@ -1,8 +1,10 @@
+**/__pycache__/**
+.DS_Store
+.env
+
+## data folder
 data/parsed/
 data/chunks/
 data/raw/
 data/ocr_cache/
-**/__pycache__/**
-.DS_Store
-.env
 data/index/
