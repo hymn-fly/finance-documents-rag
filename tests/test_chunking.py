@@ -1,17 +1,25 @@
+from pathlib import Path
+
 import pytest
 
 from parsing.chunking import (
     ArticleHeader,
     MAX_CHUNK_CHARS,
     append_page_prefix_to_segment,
+    chunk_document,
+    count_pages_per_edge_line_key,
     find_article_headers,
+    find_page_number_lines,
+    find_page_number_offsets,
+    find_repeated_header_footer_keys,
     is_table_of_contents_line,
-    remove_standalone_page_number_lines,
+    normalize_line_to_repetition_key,
+    remove_repeated_header_footer_lines,
     remove_table_of_contents_lines,
     split_pages_into_article_segments,
     split_segment_with_overlap,
 )
-from schemas import ArticleSegment, PageCharOffset
+from schemas import ArticleSegment, DocumentRecord, PageCharOffset, ParseResult
 
 
 # 앞 청크와의 중첩 때문에 길이 제한에 걸려도 표 행을 한 청크에 온전히 포함하는지 확인
@@ -57,7 +65,11 @@ def test_remove_page_number_formats(page_number: str):
     # The footer at the end of a parsed PDF page may have no final newline.
     body = "각 대표자를 1명 지정하여야 합니다.\n"
 
-    assert remove_standalone_page_number_lines(body + page_number) == body
+    pages = {1: body + page_number, 2: body + page_number.replace("12", "13")}
+    offsets = find_page_number_offsets(pages)
+    number_lines = find_page_number_lines(pages[1], 1, offsets)
+
+    assert remove_repeated_header_footer_lines(pages[1], set(), page_number_lines=number_lines) == body
 
 
 # 쪽 번호 줄을 제거해도 본문과 줄바꿈 문자는 그대로 남는지 확인
@@ -67,7 +79,124 @@ def test_remove_page_number_keeps_body():
     following_lines = "\r\n계약서 12\r\n20 . . ."
     page_text = first_line + "- 7 -\r\n" + following_lines
 
-    assert remove_standalone_page_number_lines(page_text) == first_line + following_lines
+    offsets = find_page_number_offsets({7: page_text, 8: "- 8 -"})
+    number_lines = find_page_number_lines(page_text, 7, offsets)
+
+    assert remove_repeated_header_footer_lines(page_text, set(), page_number_lines=number_lines) == (
+        first_line + following_lines
+    )
+
+
+# 숫자 묶음과 공백이 달라도 비교 키는 동일한지 확인
+def test_normalize_repetition_key():
+    assert normalize_line_to_repetition_key("  -\t 10  - KB\r\n") == "- # - KB"
+
+
+# 같은 키가 한 페이지 양쪽에 있어도 한 번만 세고 40자를 초과한 키는 제외하는지 확인
+def test_count_edge_keys_once_per_page():
+    exact_limit = "가" * 40
+    above_limit = "나" * 41
+    pages = [f"반복 안내\n{exact_limit}\n{above_limit}\n반복 안내"]
+
+    assert count_pages_per_edge_line_key(pages) == {"반복 안내": 1, exact_limit: 1}
+
+
+# 다섯 쪽 중 네 쪽에 있는 꼬리말만 제거하고 본문의 숫자, 공백, 줄바꿈을 보존하는지 확인
+def test_remove_numbered_footers():
+    bodies = [f"  {label}  {page * 100}원입니다.\r\n\r\n" for page, label in enumerate(
+        ("보험금", "환급금", "가입금", "납입금", "배당금"), start=1,
+    )]
+    pages = [body + f"- {page} - KB손해보험" for page, body in enumerate(bodies[:-1], start=1)]
+    pages.append(bodies[-1])
+
+    offsets = find_page_number_offsets(dict(enumerate(pages, start=1)))
+
+    assert offsets == {"- # - KB손해보험": 0}
+    assert [
+        remove_repeated_header_footer_lines(text, set(), page_number_lines=find_page_number_lines(text, page, offsets))
+        for page, text in enumerate(pages, start=1)
+    ] == bodies
+
+
+# 홀수·짝수 꼬리말이 각각 세 쪽 이상이고 빈도가 30% 이상이면 모두 찾는지 확인
+def test_find_alternating_footers():
+    pages = [f"- {page} - KB" if page % 2 == 0 else f"KB - {page} -" for page in range(1, 8)]
+
+    offsets = find_page_number_offsets(dict(enumerate(pages, start=1)))
+
+    assert offsets == {"- # - KB": 0, "KB - # -": 0}
+
+
+# 표 숫자 41은 보존하고 건너뛴 실제 쪽의 간격과 일치하는 번호만 제거하는지 확인
+def test_find_number_sequence_keeps_outliers():
+    pages = {2: "11", 3: "41\n12", 5: "14"}
+
+    offsets = find_page_number_offsets(pages)
+
+    assert offsets == {"#": 9}
+    assert find_page_number_lines(pages[3], 3, offsets) == {"12"}
+
+
+# 숫자가 오름차순이어도 실제 쪽과 같은 간격이 아니거나 반복되면 보존하는지 확인
+def test_find_rejects_inconsistent_numbers():
+    pages = {1: "10\n- 2 - KB", 2: "20\n- 2 - KB", 3: "30\n- 3 - KB"}
+
+    assert find_page_number_offsets(pages) == {}
+    assert find_repeated_header_footer_keys(list(pages.values())) == set()
+
+
+# 동일 키가 가장자리와 본문 중간에 있어도 비어 있지 않은 가장자리 세 줄에서만 제거하는지 확인
+def test_remove_keeps_middle_lines():
+    bodies = [f"{filler}\n" * 3 + "- 12 - KB\n다만, 다음 각 호의 사항\n" + f"{filler}\n" * 3
+              for filler in "가나다"]
+    pages = [f"\n{body}\n- {page} - KB\n" for page, body in enumerate(bodies, start=1)]
+
+    offsets = find_page_number_offsets(dict(enumerate(pages, start=1)))
+
+    assert offsets == {"- # - KB": 0}
+    assert [
+        remove_repeated_header_footer_lines(text, set(), page_number_lines=find_page_number_lines(text, page, offsets))
+        for page, text in enumerate(pages, start=1)
+    ] == [f"\n{body}\n" for body in bodies]
+
+
+# 두 쪽뿐이거나 세 쪽이 기준 비율에 미달하면 반복 키를 만들지 않는지 확인
+def test_find_repeated_keys_threshold():
+    footer_pages = ["KB손해보험"] * 3
+    other_pages = [f"본문 {suffix}" for suffix in "가나다라마바사아"]
+
+    assert find_repeated_header_footer_keys(footer_pages[:2]) == set()
+    assert find_repeated_header_footer_keys(footer_pages + other_pages[:7]) == {"KB손해보험"}
+    assert find_repeated_header_footer_keys(footer_pages + other_pages) == set()
+
+
+# 반복되는 첫 줄이 조문 헤더나 확인된 표 헤더 형태이면 보존하는지 확인
+@pytest.mark.parametrize(
+    "heading", ["  제 11 조(보험금)", "구분 | 지급금액", "현 행 개 정(안) 비 고", "보장종목", "---------------------------"],
+)
+def test_find_keeps_structural_lines(heading: str):
+    pages = [f"{heading}\n{body}" for body in "가나다"]
+
+    assert find_repeated_header_footer_keys(pages) == set()
+
+
+# 목차를 먼저 제거하고 사용 불가 쪽을 제외해 판정하되 원래 쪽 번호와 본문을 보존하는지 확인
+def test_chunk_cleans_usable_pages():
+    document = DocumentRecord(doc_id="terms", format="pdf", path=Path("terms.pdf"))
+    bodies = ["  보험금  100원입니다.", "  환급금  200원입니다.", "  납입금  300원입니다."]
+    pages = [
+        f"{body}\n- {page} - KB\n" + "1. 화재보험 ······ 55\n" * 3
+        for page, body in zip((1, 3, 4), bodies, strict=True)
+    ]
+    pages[1:1] = ["제2조(사용 불가)\n- 2 - 제외"]
+    pages.extend(["제3조(사용 불가)"] * 8)
+    parse_result = ParseResult(doc_id=document.doc_id, parser_name="pdfplumber", succeeded=True, page_texts=pages)
+
+    chunks = chunk_document(document, parse_result, usable_pages={1, 3, 4})
+
+    assert [(chunk.text, chunk.page_start, chunk.page_end) for chunk in chunks] == [
+        (body + "\n\n", page, page) for page, body in zip((1, 3, 4), bodies, strict=True)
+    ]
 
 
 # 쪽 번호나 점선이 있는 줄만 목차 줄로 판별하는지 확인

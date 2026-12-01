@@ -3,8 +3,8 @@
 import json
 import re
 from bisect import bisect_right
-from collections import Counter
-from collections.abc import Iterator
+from collections import Counter, defaultdict
+from collections.abc import Iterator, Mapping, Set
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
@@ -15,6 +15,12 @@ from parsing.text_quality import DOT_LEADER_PATTERN
 MAX_CHUNK_CHARS = 1200
 CHUNK_OVERLAP_CHARS = 200
 CHUNKS_JSONL_PATH = Path(__file__).resolve().parent.parent / "data" / "chunks" / "chunks.jsonl"
+PAGE_EDGE_LINE_COUNT = 3
+MAX_REPETITION_KEY_LENGTH = 40
+MIN_REPEATED_PAGES = 3
+MIN_REPEATED_PAGE_PERCENT = 30
+MIN_NUMBERED_PAGES = 2
+FLATTENED_TABLE_HEADER_LABELS = frozenset({"현행", "개정(안)", "비고", "현행개정(안)비고", "보장종목"})
 
 HORIZONTAL_SPACE = r"[^\S\r\n]*"
 ARTICLE_NUMBER_PATTERN = re.compile(
@@ -31,6 +37,9 @@ STANDALONE_PAGE_NUMBER_PATTERN = re.compile(
     r"(?:\d+(?:\s*/\s*\d+)?|\(\s*\d+\s*\)|p\.\s*\d+|[-–—]\s*\d+\s*[-–—])",
     re.IGNORECASE,
 )
+DASHED_PAGE_NUMBER = r"[-–—]\s*\d+\s*[-–—]"
+EMBEDDED_PAGE_NUMBER_PATTERN = re.compile(rf"^{DASHED_PAGE_NUMBER}(?=\s)|(?<=\s){DASHED_PAGE_NUMBER}$")
+PAGE_NUMBER_DIGITS_PATTERN = re.compile(r"\d+")
 LINE_BREAK = r"(?:\r\n?|\n)"
 LINE_BREAK_PATTERN = re.compile(LINE_BREAK)
 CHUNK_BREAK_PATTERNS = (
@@ -54,6 +63,13 @@ class ChunkSpan:
     end: int
     page_start: int
     page_end: int
+
+
+@dataclass(frozen=True)
+class PageNumberMarker:
+    template: str
+    number: int
+    standalone: bool
 
 
 class ChunkMetadata(TypedDict):
@@ -87,12 +103,143 @@ def remove_table_of_contents_lines(page_text: str) -> str:
         if not is_table_of_contents_line(line)
     )
 
-# 페이지 번호만 있는 줄 제거
-def remove_standalone_page_number_lines(page_text: str) -> str:
+
+def get_page_number_marker(line: str) -> PageNumberMarker | None:
+    # Locate a page number in a standalone line or bordering a text label.
+    stripped_line = line.strip()
+    if "|" in stripped_line or ARTICLE_NUMBER_PATTERN.match(stripped_line):
+        return None
+
+    standalone_match = STANDALONE_PAGE_NUMBER_PATTERN.fullmatch(stripped_line)
+    marker_match = standalone_match or EMBEDDED_PAGE_NUMBER_PATTERN.search(stripped_line)
+    if marker_match is None:
+        return None
+
+    # Keep other digits in the template, including the total in a page fraction.
+    digits = PAGE_NUMBER_DIGITS_PATTERN.search(stripped_line, *marker_match.span())
+    if digits is None or len(digits[0]) > MAX_REPETITION_KEY_LENGTH:
+        return None
+
+    template = stripped_line[:digits.start()] + "#" + stripped_line[digits.end():]
+    return PageNumberMarker(" ".join(template.split()), int(digits[0]), standalone_match is not None)
+
+
+def normalize_line_to_repetition_key(line: str) -> str:
+    marker = get_page_number_marker(line)
+
+    return marker.template if marker else " ".join(line.split())
+
+
+def get_page_edge_line_indexes(lines: list[str], edge_line_count: int) -> set[int]:
+    if edge_line_count <= 0:
+        return set()
+
+    nonblank_indexes = [index for index, line in enumerate(lines) if line.strip()]
+
+    return set(nonblank_indexes[:edge_line_count] + nonblank_indexes[-edge_line_count:])
+
+
+def get_page_edge_lines(page_text: str, edge_line_count: int = PAGE_EDGE_LINE_COUNT) -> list[str]:
+    lines = page_text.splitlines()
+    edge_indexes = get_page_edge_line_indexes(lines, edge_line_count)
+
+    return [lines[index] for index in sorted(edge_indexes)]
+
+
+def get_eligible_edge_line_key(line: str) -> str | None:
+    if ARTICLE_NUMBER_PATTERN.match(line.lstrip()):
+        return None
+
+    collapsed_line = " ".join(line.split())
+    key = normalize_line_to_repetition_key(line)
+    # Keys with a masked page number must qualify through the numbering sequence.
+    if key != collapsed_line or len(key) > MAX_REPETITION_KEY_LENGTH:
+        return None
+
+    # Preserve table headings and runs of hyphens used to redact contract text.
+    if "|" in key or key.replace(" ", "") in FLATTENED_TABLE_HEADER_LABELS or not key.strip("-"):
+        return None
+
+    return key
+
+
+def count_pages_per_edge_line_key(page_texts: list[str]) -> Counter[str]:
+    page_counts: Counter[str] = Counter()
+
+    for page_text in page_texts:
+        page_counts.update({
+            key for line in get_page_edge_lines(page_text)
+            if (key := get_eligible_edge_line_key(line)) is not None
+        })
+
+    return page_counts
+
+
+def find_repeated_header_footer_keys(page_texts: list[str]) -> set[str]:
+    """Find keys using only the usable pages supplied by the caller."""
+    page_count = len(page_texts)
+    if page_count < MIN_REPEATED_PAGES:
+        return set()
+
+    return {
+        key for key, count in count_pages_per_edge_line_key(page_texts).items()
+        if count >= MIN_REPEATED_PAGES and count * 100 >= page_count * MIN_REPEATED_PAGE_PERCENT
+    }
+
+
+def remove_repeated_header_footer_lines(
+    page_text: str, repeated_keys: Set[str], *, page_number_lines: Set[str] = frozenset(),
+) -> str:
+    if not repeated_keys and not page_number_lines:
+        return page_text
+
+    lines = page_text.splitlines(keepends=True)
+    edge_indexes = get_page_edge_line_indexes(lines, PAGE_EDGE_LINE_COUNT)
+
     return "".join(
-        line for line in page_text.splitlines(keepends=True)
-        if not STANDALONE_PAGE_NUMBER_PATTERN.fullmatch(line.strip())
+        line for index, line in enumerate(lines)
+        if index not in edge_indexes or (
+            line.strip() not in page_number_lines and get_eligible_edge_line_key(line) not in repeated_keys
+        )
     )
+
+
+def find_page_number_offsets(pages: Mapping[int, str]) -> dict[str, int]:
+    # A constant offset requires the printed number to advance with the original page.
+    counts: dict[tuple[str, bool], Counter[int]] = defaultdict(Counter)
+    for page, text in pages.items():
+        markers = {
+            marker for line in get_page_edge_lines(text)
+            if (marker := get_page_number_marker(line)) is not None
+            and marker.number > 0 and len(marker.template) <= MAX_REPETITION_KEY_LENGTH
+        }
+        for marker in markers:
+            counts[marker.template, marker.standalone][marker.number - page] += 1
+
+    # Use only the best-supported offset per format and keep ambiguous ties.
+    offsets: dict[str, int] = {}
+    for (template, standalone), offset_counts in counts.items():
+        (offset, support), *runner_up = offset_counts.most_common(2)
+        if runner_up and runner_up[0][1] == support:
+            continue
+
+        # Standalone markers can be confirmed in short documents. Labels use the repetition threshold.
+        minimum = MIN_NUMBERED_PAGES if standalone else MIN_REPEATED_PAGES
+        if support >= minimum and (standalone or support * 100 >= len(pages) * MIN_REPEATED_PAGE_PERCENT):
+            offsets[template] = offset
+
+    return offsets
+
+
+def find_page_number_lines(page_text: str, page: int, offsets: Mapping[str, int]) -> set[str]:
+    if not offsets:
+        return set()
+
+    return {
+        line.strip() for line in get_page_edge_lines(page_text)
+        if (marker := get_page_number_marker(line)) is not None
+        and offsets.get(marker.template) == marker.number - page
+    }
 
 
 def extract_bracketed_article_title(page_text: str, start: int, limit: int) -> str | None:
@@ -284,20 +431,44 @@ def get_chunk_metadata(document: DocumentRecord, parser_name: str) -> ChunkMetad
     )
 
 
-def clean_page_text(page_text: str) -> str:
-    page_without_toc = remove_table_of_contents_lines(page_text)
-    page_without_page_numbers = remove_standalone_page_number_lines(page_without_toc)
+def clean_page_text(
+    page_text: str, repeated_keys: Set[str] | None = None, *, page_number_lines: Set[str] = frozenset(),
+) -> str:
+    if repeated_keys is None:
+        page_text = remove_table_of_contents_lines(page_text)
+        repeated_keys = frozenset()
 
-    return re.sub(r"\n{2,}", "\n", page_without_page_numbers)
+    page_without_repeated_lines = remove_repeated_header_footer_lines(
+        page_text, repeated_keys, page_number_lines=page_number_lines,
+    )
+
+    return re.sub(r"\n{2,}", "\n", page_without_repeated_lines)
 
 
 def chunk_document(
     document: DocumentRecord, parse_result: ParseResult, *, usable_pages: set[int] | None = None,
 ) -> list[Chunk]:
-    # Clean each page before finding article boundaries and assigning offsets.
-    cleaned_pages = [
-        clean_page_text(page_text) if usable_pages is None or page in usable_pages else ""
+    # Remove TOC lines before using the selected pages to find recurring edge text.
+    pages_without_toc = [
+        remove_table_of_contents_lines(page_text) if usable_pages is None or page in usable_pages else ""
         for page, page_text in enumerate(parse_result.page_texts, start=1)
+    ]
+    repetition_page_numbers = usable_pages if usable_pages is not None else {
+        page for page, page_text in enumerate(parse_result.page_texts, start=1) if page_text.strip()
+    }
+    repetition_pages = {
+        page: page_text for page, page_text in enumerate(pages_without_toc, start=1)
+        if page in repetition_page_numbers
+    }
+    repeated_keys = find_repeated_header_footer_keys(list(repetition_pages.values()))
+    page_number_offsets = find_page_number_offsets(repetition_pages)
+
+    # Keep original page positions while cleaning text before assigning offsets.
+    cleaned_pages = [
+        clean_page_text(page_text, repeated_keys, page_number_lines=find_page_number_lines(
+            page_text, page, page_number_offsets,
+        ))
+        for page, page_text in enumerate(pages_without_toc, start=1)
     ]
     segments = split_pages_into_article_segments(cleaned_pages, skip_empty_pages=usable_pages is not None)
 
