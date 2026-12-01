@@ -24,3 +24,11 @@ def rank_gold_chunks_in_retrieved_ids(
 
 def get_first_rank(ranks_by_gold_chunk_id: dict[str, int | None]) -> int | None:
     return min((rank for rank in ranks_by_gold_chunk_id.values() if rank is not None), default=None)
+
+
+def calculate_recall_at_k(ranks_by_gold_chunk_id: dict[str, int | None], cutoff: int) -> float:
+    if not ranks_by_gold_chunk_id:
+        return 0.0
+
+    found_count = sum(rank is not None and rank <= cutoff for rank in ranks_by_gold_chunk_id.values())
+    return found_count / len(ranks_by_gold_chunk_id)

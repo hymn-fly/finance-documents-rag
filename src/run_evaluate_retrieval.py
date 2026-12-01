@@ -1,22 +1,28 @@
-"""Run dense retrieval for each golden question and print where the gold chunks rank.
+"""Run dense retrieval for golden questions and report ranks, MRR, and Recall@5.
 
 Usage: uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
 """
 import argparse
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from statistics import mean
 
 from evaluation.retrieval_evaluation import (
     GOLDEN_QUESTIONS_PATH,
+    calculate_recall_at_k,
     get_first_rank,
     load_golden_questions_from_jsonl,
     rank_gold_chunks_in_retrieved_ids,
 )
 from evaluation.schemas import GoldenQuestion, QuestionRetrievalResult
 from index.qdrant_store import DEFAULT_COLLECTION_NAME, find_unindexed_chunk_ids
+from index.schemas import RetrievedChunk
 from retrieval.dense_search import DEFAULT_TOP_K, get_local_qdrant_client, search_chunks_by_query
 
 PREVIEW_HIT_COUNT = 5
+RECALL_CUTOFF = 5
 PREVIEW_TEXT_CHARS = 80
 SEPARATOR_LINE = "-" * 60
 
@@ -39,20 +45,32 @@ def raise_if_gold_chunks_are_not_indexed(questions: list[GoldenQuestion], collec
 
 
 def evaluate_question_retrieval(
-    question: GoldenQuestion, collection_name: str, top_k: int,
+    retrieve_pipeline: Callable[[str], list[RetrievedChunk]],
+    question: GoldenQuestion,
+    top_k: int,
 ) -> QuestionRetrievalResult:
+    if top_k < 1:
+        raise ValueError("top_k must be at least 1")
+
+    # Measure the time spent retrieving chunks for the question.
     start_time = time.perf_counter()
-    retrieved_chunks = search_chunks_by_query(question.question, top_k=top_k, collection_name=collection_name)
+    retrieved_chunks = retrieve_pipeline(question.question)
     elapsed_ms = round(1000 * (time.perf_counter() - start_time), 1)
 
+    # Keep reported ranks within top_k and calculate recall at its own cutoff.
     retrieved_chunk_ids = [retrieved_chunk.payload.chunk_id for retrieved_chunk in retrieved_chunks]
-    ranks_by_gold_chunk_id = rank_gold_chunks_in_retrieved_ids(question.gold_chunk_ids, retrieved_chunk_ids)
+    ranks_for_recall = rank_gold_chunks_in_retrieved_ids(question.gold_chunk_ids, retrieved_chunk_ids[:RECALL_CUTOFF])
+
+    ranks_by_gold_chunk_id = rank_gold_chunks_in_retrieved_ids(question.gold_chunk_ids, retrieved_chunk_ids[:top_k])
+    first_rank = get_first_rank(ranks_by_gold_chunk_id)
 
     return QuestionRetrievalResult(
         question_id=question.id,
-        first_rank=get_first_rank(ranks_by_gold_chunk_id),
+        first_rank=first_rank,
+        reciprocal_rank=1 / first_rank if first_rank is not None else 0.0,
+        recall_at_5=calculate_recall_at_k(ranks_for_recall, RECALL_CUTOFF),
         ranks_by_gold_chunk_id=ranks_by_gold_chunk_id,
-        retrieved_chunks=retrieved_chunks,
+        retrieved_chunks=retrieved_chunks[:top_k],
         elapsed_ms=elapsed_ms,
     )
 
@@ -63,6 +81,7 @@ def print_question_retrieval_result(question: GoldenQuestion, result: QuestionRe
     print(SEPARATOR_LINE)
     print(f"[{question.id}] ({question.type}) {question.question}")
     print(f"정답 위치: {first_rank_label} / 경과(ms): {result.elapsed_ms}")
+    print(f"RR: {result.reciprocal_rank:.4f} / Recall@5: {result.recall_at_5:.4f}")
     for gold_chunk_id, rank in result.ranks_by_gold_chunk_id.items():
         print(f"  정답 {gold_chunk_id}: {rank if rank is not None else '없음'}")
 
@@ -74,12 +93,16 @@ def print_question_retrieval_result(question: GoldenQuestion, result: QuestionRe
         print(f" {gold_marker}{rank} {retrieved_chunk.score:.3f} {retrieved_chunk.payload.chunk_id} | {preview_text}")
 
 
-def print_first_rank_summary(results: list[QuestionRetrievalResult]) -> None:
+def print_retrieval_summary(results: list[QuestionRetrievalResult]) -> None:
     print(SEPARATOR_LINE)
     found_count = sum(1 for result in results if result.first_rank is not None)
     first_ranks = ", ".join(f"{result.question_id}={result.first_rank}" for result in results)
 
+    mrr = mean(result.reciprocal_rank for result in results) if results else 0.0
+    mean_recall_at_5 = mean(result.recall_at_5 for result in results) if results else 0.0
+
     print(f"[SUMMARY] {found_count}/{len(results)} 문항에서 정답 검색 | first_rank: {first_ranks}")
+    print(f"[SUMMARY] MRR: {mrr:.4f} | Recall@5: {mean_recall_at_5:.4f}")
 
 
 def main() -> None:
@@ -88,15 +111,23 @@ def main() -> None:
     questions = load_golden_questions_from_jsonl(command_line_arguments.golden_path)
     raise_if_gold_chunks_are_not_indexed(questions, command_line_arguments.collection)
 
+    # Bind search options once and fetch enough hits to calculate Recall@5.
+    top_k = command_line_arguments.top_k
+    retrieve_pipeline = partial(
+        search_chunks_by_query,
+        top_k=max(top_k, RECALL_CUTOFF),
+        collection_name=command_line_arguments.collection,
+    )
+
     # Retrieve and report each question.
     results: list[QuestionRetrievalResult] = []
     for question in questions:
-        result = evaluate_question_retrieval(question, command_line_arguments.collection, command_line_arguments.top_k)
-        print_question_retrieval_result(question, result, command_line_arguments.top_k)
+        result = evaluate_question_retrieval(retrieve_pipeline, question, top_k)
+        print_question_retrieval_result(question, result, top_k)
         results.append(result)
 
     # Summarise, then release the local Qdrant lock before interpreter shutdown.
-    print_first_rank_summary(results)
+    print_retrieval_summary(results)
     get_local_qdrant_client().close()
 
 

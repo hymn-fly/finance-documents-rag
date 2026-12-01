@@ -18,6 +18,8 @@ class GoldenQuestion(BaseModel):
 class QuestionRetrievalResult(BaseModel):
     question_id: str
     first_rank: int | None
+    reciprocal_rank: float
+    recall_at_5: float
     ranks_by_gold_chunk_id: dict[str, int | None]
     retrieved_chunks: list[RetrievedChunk]
     elapsed_ms: float
