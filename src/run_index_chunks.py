@@ -14,7 +14,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from qdrant_client import QdrantClient
 
-from chunking import CHUNKS_JSONL_PATH, load_chunks_from_jsonl
+from parsing.chunking import CHUNKS_JSONL_PATH, load_chunks_from_jsonl
 from index.cloudflare_embedding import embed_texts_with_cloudflare_bge_m3, load_cloudflare_credentials_from_env
 from index.qdrant_store import (
     DEFAULT_COLLECTION_NAME,

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
-from chunking import chunk_document
+from parsing.chunking import chunk_document
 from graph import parse_graph
 from parsing import parse_judgement, parsers
 import run_parse_documents

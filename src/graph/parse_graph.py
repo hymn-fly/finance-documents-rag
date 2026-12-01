@@ -4,7 +4,7 @@ from typing import Literal, cast
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
-from chunking import chunk_document
+from parsing.chunking import chunk_document
 from graph.schemas import (
     DocumentParseGraphState,
     DocumentParseGraphUpdate,

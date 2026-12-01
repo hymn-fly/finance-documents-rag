@@ -1,6 +1,6 @@
 import pytest
 
-from chunking import (
+from parsing.chunking import (
     ArticleHeader,
     MAX_CHUNK_CHARS,
     append_page_prefix_to_segment,

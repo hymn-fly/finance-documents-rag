@@ -9,7 +9,7 @@ import csv
 from collections import Counter
 from pathlib import Path
 
-from chunking import save_chunks_to_jsonl
+from parsing.chunking import save_chunks_to_jsonl
 from graph.parse_graph import build_document_parse_graph, build_final_document_report
 from parsing.parse_judgement import save_parse_page_report_csv, save_parse_report_csv
 from schemas import Chunk, DocReport, DocumentRecord, DocumentRunReport, ParseResult

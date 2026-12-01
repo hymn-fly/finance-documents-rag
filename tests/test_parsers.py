@@ -6,7 +6,7 @@ import pymupdf
 import pytest
 
 from parsing import pdf_tables
-from chunking import clean_page_text
+from parsing.chunking import clean_page_text
 from parsing.parsers import (
     PDF_PAGE_REPARSERS,
     assign_chars_to_reading_items,
