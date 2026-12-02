@@ -1,24 +1,92 @@
+# finance-documents-rag
 
-## 수정 필요 사항
-- DocumentRecord 필드 추가(메타 데이터) - 더 추가적인 메타데이터 포함할 것이 있는지 고민해보기. 메타데이터는 문서 ingestion 시 최대한 많이 넣어두어야 나중에 filtering에 유용.
+금융 약관·상품설명서·법령 등 이질적인 문서(PDF, HWP/HWPX, HTML, XML, TXT)를 파싱·품질 판정·복구·청킹한 뒤, BGE-M3 임베딩으로 Qdrant에 색인하고 검색 성능을 평가하는 RAG 파이프라인.
 
-## Todo
-- [x] 파싱 데이터에 대한 클렌징 (- 1 - 이런 페이지 제거) - 구현 내용 파악 필요
-- [x] 데이터 전처리 및 chunking - 구현 내용 파악 필요
-- [x] 파싱된 데이터 validation (이후 어떤 노드로 연결할 지 정하기 위해 문서 판단 - reparse, ocr, pass. )
-    - [ ] 표 데이터에 대한 고려 필요
-        - [x] 표 내용을 헤더 : 본문 형태로 변환 (sf_silson 쪽에 문제 발생)
-        - [x] 표 헤더는 병합되어 있는데 본문이 여러 열에 걸쳐 있을 시 대응(hanacard_diff_2016.pdf)
-    - [ ] Pymu layout 으로 텍스트 추출 시, 간혹 제목이 본문보다 아래로 파싱되는 경우 존재(sonsa_silson_std_2024.pdf 2p)
-- [x] 판정 틀린것 확인하고 수정
-- [x] Ingestion Graph 구성
-    - [x] Embedding Vector DB 어떤 것 쓸지
-    - [x] Embedding Model 어떤 것 쓸지 
-- [x] Indexing, Retrieve 로직 구현
+## 폴더 구조
 
-## 아키텍처 기술적 고민
-- 파싱 후 classify 할 때, 문서별로 판단 기준값(공백비율, 한글비율, 깨진 비율, 단음절 토큰 비율) 정한 과정
+```
+finance-documents-rag/
+├── AGENTS.md                     # 코딩 컨벤션
+├── doc/
+│   ├── README.md                 # Todo, 기술적 고민 메모
+│   ├── architecture_review.md
+│   └── problem_solving_history.md
+├── data/
+│   ├── documents.csv             # 파싱 대상 문서 목록(DocumentRecord)
+│   ├── raw/                      # 원본 문서
+│   ├── bundled/                  # 법령 원문(xml, hwp, pdf)
+│   ├── ocr_cache/                # 문서별 OCR 결과 캐시(json)
+│   ├── parsed/                   # 파싱 텍스트, parse_report/page_report CSV
+│   ├── chunks/chunks.jsonl       # 청킹 결과
+│   ├── index/qdrant/             # Qdrant 로컬 저장소
+│   └── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
+├── src/
+│   ├── schemas.py                # 공용 스키마(DocumentRecord, ParseResult, Chunk, DocReport …)
+│   ├── run_parse_documents.py    # 1) 파싱·청킹 실행
+│   ├── run_index_chunks.py       # 2) 임베딩·Qdrant 색인
+│   ├── run_evaluate_retrieval.py # 3) 검색 평가
+│   ├── graph/                    # LangGraph ingestion graph와 State 스키마
+│   ├── parsing/                  # 포맷별 파서, 품질 판정, OCR 캐시, 표 추출, 청킹
+│   ├── index/                    # BGE-M3 임베딩(Cloudflare), Qdrant 색인
+│   ├── retrieval/                # dense 검색
+│   ├── evaluation/               # golden 질의 기반 검색 평가
+│   └── analysis/                 # 파서 비교·파싱 통계 분석 스크립트
+└── tests/                        # pytest
+```
 
-## 문제 해결
-- pdfplumber 의 한계. 표 페이지에서 셀을 좌표 순서로 읽어 문장 순서가 잘못 이어붙여짐. PyMuPDF 는 블록 단위로 읽어서 이런 문제 해결하나 싶었지만 공백소실이 크게 존재. PyMuPDF 로 블록의 bbox와 순서를 가져옴. 각 bbox 영역을 pdfplumber 로 텍스트 추출. 표는 pdfplumber find_tables()로 찾아 파싱 (이 방법의 정확도는 RAG 를 통해 측정 필요함)
-- 공백비율 계산 방식 변경 → [problem_solving_history.md](problem_solving_history.md)
+## Ingestion Graph
+
+`src/graph/parse_graph.py`의 `build_document_parse_graph()`가 문서 한 건 단위로 실행하는 LangGraph.
+
+```mermaid
+flowchart TD
+    START([START]) --> parse_default
+    parse_default["parse_default<br/>포맷별 기본 파서"] --> judge_default
+    judge_default["judge_default<br/>페이지별 품질 판정"]
+
+    judge_default -- "reparse 페이지 존재" --> reparse_pages
+    judge_default -- "ocr 페이지 존재" --> ocr_pages
+    judge_default -- "복구 대상 없음 & pass 존재" --> chunk
+    judge_default -- "복구 대상 없음 & pass 없음" --> fail
+
+    reparse_pages["reparse_pages<br/>pdfplumber_layout → pymupdf → pypdf"] --> merge
+    ocr_pages["ocr_pages<br/>OCR 캐시 조회"] --> merge
+    merge["merge_recovery_results<br/>(defer: 병렬 분기 join)"]
+
+    merge -- "llm 페이지 존재" --> llm_fallback
+    merge -- "pass 존재" --> chunk
+    merge -- "pass 없음" --> fail
+
+    llm_fallback["llm_fallback<br/>LLM 페이지 복구"] -- "pass 존재" --> chunk
+    llm_fallback -- "pass 없음" --> fail
+
+    chunk["chunk<br/>최종 ParseResult + 청킹"] --> END([END])
+    fail["fail<br/>실패 사유 기록, 빈 청크"] --> END
+```
+
+페이지 상태 전이:
+
+- 기본 판정 결과 각 페이지는 `pass` / `reparse` / `ocr` / `fail` 중 하나. PDF가 아니면 `reparse`·`ocr`은 `fail` 처리.
+- `reparse_pages`와 `ocr_pages`는 병렬 실행되며, 복구 텍스트가 품질 판정을 통과하면 `pass`, 아니면 `llm`.
+- `llm_fallback`도 통과하지 못하면 `fail`. 통과 페이지가 하나라도 있으면 문서는 `chunk`로 간다(실패 페이지는 빈 텍스트로 남겨 물리 페이지 번호 유지).
+
+그래프 이미지 생성: `uv run python src/graph/parse_graph.py` → `parse_graph.png`
+
+## 실행
+
+```bash
+uv sync
+cp .env.example .env   # Cloudflare 계정/토큰 입력
+
+# 1) 파싱·청킹 → data/parsed/, data/chunks/chunks.jsonl
+uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
+
+# 2) 임베딩·색인 → data/index/qdrant
+uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
+
+# 3) 검색 평가
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K]
+
+# 테스트
+uv run pytest
+```
