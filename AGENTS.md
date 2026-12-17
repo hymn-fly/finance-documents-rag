@@ -8,3 +8,5 @@
 
 ### Tests
 - Test code is an exception to the descriptive-naming rule above: keep test function names short (`test_<target>_<key_behavior>`, e.g., test_judge_page_short_page; 40 characters or fewer) and do not spell out the whole scenario in the name. Instead, write a Korean comment directly above each test function (above its decorators) that says what it verifies (input condition and expected result). For parametrized tests, the comment covers what the cases check as a group.
+
+테스트 코드는 해피 패스 위주로 작성하고, edge case 는 2-3개만 작성해줘. 테스트 코드도 우리가 유지보수해야 하는 코드다.
