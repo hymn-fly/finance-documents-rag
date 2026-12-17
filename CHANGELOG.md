@@ -64,6 +64,36 @@
 - 남은 탈락: S36(질문은 '실손의료보험' 이라 쓰지만 정답은 '실손의료비보험' 으로 적힌 보험사 약관에도 있다. product 하나로는 두 이름을 함께 못 고른다), Q3(일반어 '대출' 에서 `product=가계대출` 을 붙인다). 실행마다 S26·S39 같은 문항이 한 번씩 흔들린다(nano 모델의 비결정성).
 - 스모크: 같은 필터로 dense 검색하면 S15 상위 10개가 모두 `hana_credit_terms_2013`(필터 없이는 2024 판 3개, 2013 판 1개), S19 는 `kakao_deposit_special_2019` 만 남는다.
 
+## 2026-12-17 — 계산 파라미터 추출 (에이전트 그래프 1단계)
+
+**What**
+- `doc/agent_graph_plan.md`의 calc 노드 중 파라미터 추출 부분만 먼저 옮겼다. 계산 함수(`financial_calculators.py`), `law_constants.py`, Tool 호출, 그래프 노드는 아직 없다.
+- `src/calculation/calc_specs.yaml`: 레퍼런스 원본. `function`은 `financial_calculators.<이름>`으로 바꿨다. `calculation_specs.load_calculation_specs()`가 `CalculationSpecs`(`calculators`, `not_calculable`)로 읽는다.
+- `src/agent/calculation_node.py`: `extract_calculation_parameters_with_llm()`(Tool 목록·계산 불가 항목을 넣은 추출 프롬프트 + `with_structured_output(method="function_calling")`), `normalize_extracted_calculation_parameters()`(missing 을 필수 파라미터 이름으로 좁힘 → 질문에 값이 없으면 질문이 줘야 할 필수 항목을 missing 에 추가 → 문자열 숫자 변환), `question_gives_calculation_values()`, `looks_like_calculation_question()`.
+- `src/agent/llm.py`: `get_chat_model_for_role()`(`"provider:model"` + `init_chat_model`, 키가 없으면 `DeterministicFakeChat`), `is_fake_chat_model()`. `src/settings.py`: LLM 설정만 둔다.
+- 레퍼런스와 달리 문자열 숫자 변환을 Tool 호출 시점이 아니라 정규화 단계에서 한다. 이후 노드는 변환된 params 를 그대로 넘긴다.
+
+**Why**
+- LLM 에게는 파라미터 추출만 맡기고 계산은 순수 함수가 한다. 그래프 전체보다 먼저, 추출 결과를 실제 문서로 확인할 수 있는 가장 작은 단위다.
+
+**Changed files**
+- `pyproject.toml`, `uv.lock`(`langchain`, `langchain-openai`, `pydantic-settings`, `pyyaml`), `src/settings.py`, `src/agent/{__init__,llm,schemas,calculation_node}.py`, `src/calculation/{__init__,schemas,calculation_specs}.py`, `src/calculation/calc_specs.yaml`, `tests/test_calculation_parameters.py`, `CHANGELOG.md`.
+
+**Verify**
+- `question_gives_calculation_values`(금액 있음 / 연도만 / 날짜·조항만), 문자열 숫자 변환, missing 좁히기, 질문에 값이 없을 때 예시 금액 차단을 테스트했다. `uv run pytest` 162개 통과.
+- 실 LLM(`openai:gpt-5.4-mini`)으로 seed_golden 계산 문항을 hybrid 검색 top 6 → 추출 → 정규화했다.
+
+| 문항 | 결과 |
+|---|---|
+| S32 중도상환해약금 | 정확. amount 1억, fee_rate_pct 1.4, days 365/1095. 모델이 적은 `rate_pct` missing 은 정규화에서 빠졌다 |
+| S34 해외이용 청구금액 | 정확. 네 값 모두 |
+| S39 해약환급금 | 정확. tool 을 비우고 산출방법서 영역이라고 적었다 |
+| S31 중도해지이율 | 틀림. base 5.0, ratio 0.6 은 맞지만 `months_elapsed=7`, `months_contract=24` 를 빼먹었고 `month_rule` 에 '경과월수 ÷ 계약월수' 를 넣었다 |
+| S33 연체이자 | 틀림. `overdue_interest_amount=500000`, `months_overdue=2` 를 빼먹었다(기본값이면 0원) |
+| S30 면제 여부 | 틀림. 면제 판정(`waiver_months=3`, `months_to_maturity=1`)을 뽑지 않았고, 문서 예시 금액 1억을 amount 로 넣었으며, `fee_rate_pct` 를 빈 문자열로 넣었다 |
+
+- 틀린 세 문항의 공통 원인: 프롬프트의 Tool 목록이 `required` 와 `from_document` 이름만 보여 준다. 질문에서 와야 하는 선택 파라미터(경과·계약 월수, 연체 개월수, 만기까지 남은 개월수)는 모델이 이름을 모른다.
+
 ## 2026-12-17 — bge-reranker-v2-m3 재정렬과 평가 비교 옵션
 
 **What**
