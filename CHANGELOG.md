@@ -1,5 +1,156 @@
 # CHANGELOG
 
+## 2026-12-17 — 질의응답 에이전트 그래프와 CLI
+
+**What**
+- `src/run_answer_question.py "<질문>" [--as-of YYYY-MM-DD]`: 답변, 인용 근거, 안내, 상담 연결, 필터, 계산, 경로, 경과 시간을 출력한다.
+- `src/agent/agent_graph.py`, `nodes.py`: preprocess → selfquery → retrieve → grade → (calc → answer | bump_retry → rewrite → retrieve | abstain). 재시도는 `settings.max_retries`(2)까지다.
+- `src/calculation/financial_calculators.py`, `law_constants.py`: 계산 함수 10개. `validate_call` 로 인자를 검사해 단위가 틀린 값(적용률 80)과 허용값 밖의 값(`month_rule="경과월수 ÷ 계약월수"`)을 거부한다.
+- 계산 파라미터 추출을 두 단계로 바꿨다. `choose_calculation_tool()` 이 질문만 보고 Tool 을 고르고, `extract_calculation_parameters_with_llm()` 이 함수 시그니처와 `calc_specs.yaml` 설명으로 만든 스키마를 채운다. 모든 키가 필수이고 못 찾은 값은 null 이다. 모델이 적던 `missing` 은 없애고 코드가 계산한다.
+- `calc_specs.yaml`: `from_question`(질문이 주는 값의 설명), `required_unless`(면제 판정처럼 필수값 없이 판정할 수 있는 조건), `published_as_range` 추가. 단위와 허용값을 설명에 넣었다.
+- `src/retrieval/agent_retrieval.py`: 여러 검색어의 RRF 결합, 0건일 때 필터 완화(기준일은 유지), 기준일에 유효한 최신 판 선택. `query_expansion.py`: LLM 키가 없을 때 쓰는 별칭 확장.
+- `src/agent/policy.yaml`·`policy.py`(안내 문구와 검색 개수), `personal_information.py`(개인정보 마스킹), `evidence_context.py`(근거 번호와 발행사·시행일 머리줄), `langsmith_tracing.py`, `query_rewriting.py`.
+- `run_evaluate_retrieval.py`: `--query-mode {original,rewritten,both} ...`. 여러 방식을 주면 같은 필터와 같은 재작성으로 비교한다.
+
+**Why**
+- 검색, 필터, 파라미터 추출 부품은 있었지만 묶는 그래프와 계산 함수가 없어 질문에 답할 수 없었다.
+- 추출 프롬프트에 설명만 더했을 때는 실행마다 다른 파라미터가 빠졌다(S30 면제 기준, S31 적용률, S32 잔여일수). 자유 형식 dict 는 빠진 키를 알려 주지 않기 때문이다.
+- Tool 을 근거와 함께 고르게 하면 문서의 계산 예시에 끌려 값만 묻는 질문(S25)도 계산했다. 그래서 질문만 보고 고른다.
+
+**레퍼런스와 다른 점**
+- 첫 검색은 재작성 없이 원 질문만 쓴다(ADR-005).
+- 개인정보는 그래프에 넣기 전에 가린다. 마스킹 정규식에 숫자 경계를 넣어 16자리 카드번호가 주민등록번호로 일부만 가려지지 않게 했다.
+- 값이 없으면 0원이 나오던 경우는 계산하지 않는다(연체이자에 지체이자와 연체 개월수가 모두 없을 때, 비급여 입원 보상비율과 통원 공제금액이 없을 때).
+- 판정 프롬프트에 "계산 질문은 산식·요율이 있으면 충분", 답변 프롬프트에 "빈칸 항목은 값이 없다고 답하고 예시값을 실제 조건으로 말하지 않기"와 "결론 먼저"를 더했다.
+- 쓰는 곳이 없는 정책 항목(`mask_before_retrieval`, `personal_data`, `cannot_execute`)은 옮기지 않았다.
+
+**Changed files**
+- `src/run_answer_question.py`, `src/run_evaluate_retrieval.py`, `src/settings.py`, `src/agent/*`(`llm.py`, `self_query.py` 제외), `src/calculation/{financial_calculators,law_constants,schemas}.py`, `src/calculation/calc_specs.yaml`, `src/retrieval/{agent_retrieval,query_expansion,schemas}.py`, `tests/test_{agent_graph,agent_retrieval,calculation_parameters,financial_calculators,personal_information}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `doc/{agent_graph_plan,architecture_review}.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest` 201개 통과, 11개 건너뜀(워크트리에 `data/raw` 원본 PDF 가 없다).
+- 질의 방식과 rerank 비교는 ADR-005 에 있다. seed 40문항에서 이중 질의의 MRR 차이는 −0.016~+0.017 로 반복 실행의 흔들림(0.018) 안이고, rerank 는 0.643 → 0.769 다.
+- 실 LLM(`gpt-5.4-mini`/`nano`, rerank 켬): S01·S03·S15·S18·S25 는 1회, S28·S30·S32·S33·S34·S39 는 2회 돌려 답이 모두 정답과 맞았다. S18 은 만료 안내가 붙고, 문서와 무관한 질문은 거절했다. `--as-of 2020-10-22` 는 2013 판(3영업일)으로 답했다.
+- **남은 문제(고치지 않음)**
+  - S40: 두 번 모두 예시 계산의 1.5% 를 실제 수수료율로 답했다. 정답은 "빈칸이라 값이 없다"이다.
+  - S31: 두 번 중 한 번은 적용률 60% 를 뽑지 못해 계산하지 않았다. 다른 한 번은 0.875% 로 맞았지만 설명에서 70% 구간을 잘못 언급했다.
+  - S39: 답은 맞지만 두 번 중 한 번은 산출방법서 안내가 붙지 않았다.
+  - S34: 근거가 충분한데도 매번 insufficient 로 판정돼 두 번 재검색한다(28~29초).
+- LangSmith 전송은 키가 없어 확인하지 못했다.
+
+## 2026-12-17 — 실손 상품명을 실손의료보험으로 통일, self-query 지표 ADR 작성
+
+**What**
+- `data/documents.csv`: `sf_silson_2605`, `db_silson_2101` 의 product 를 `실손의료비보험` → `실손의료보험` 으로 바꿨다.
+- `src/agent/self_query.py`: 두 이름을 구분하던 프롬프트 규칙 6을 "실손 표현은 모두 실손의료보험" 으로 단순화했다.
+- `doc/architecture_review.md`: ADR-004(self-query 필터 지표, 문항별 추출 필터) 추가.
+
+**Why**
+- 같은 상품이 두 이름으로 저장돼 product 값 하나로 모두 고를 수 없었다(S36 정답 탈락).
+
+**Changed files**
+- `data/documents.csv`, `src/agent/self_query.py`, `doc/architecture_review.md`, `CHANGELOG.md`.
+
+**Verify**
+- 전체 재파싱 전후를 스크립트로 비교했다. 4424개 청크의 chunk_id·본문은 같고 두 문서의 product 만 바뀌었다. 두 문서(640개 청크)를 재인덱싱했고 전체 점 수는 3639 그대로다.
+- seed: hybrid MRR 0.573, Recall@5 0.775, 34/40. `--self-query` 3회 MRR 0.664 / 0.658 / 0.615, Recall@5 0.825 / 0.800 / 0.775, 38 / 37 / 35문항.
+- S36 정답은 이제 필터를 통과하지만 상위 10개에는 없다. 규칙을 넓히면서 S29 정답(product 가 빈 분쟁조정사례)이 새로 탈락한다. 자세한 내용은 ADR-004.
+- `uv run pytest` 통과.
+
+## 2026-12-17 — payload 에 review_expiry, synthetic_degraded 추가 (self-query 3단계)
+
+**What**
+- `schemas.DocumentRecord`: `review_expiry: str = ""`, `synthetic_degraded: bool = False`(CSV 의 `"true"`/`"false"` 는 Pydantic 이 bool 로 바꾼다).
+- `parsing/chunking.ChunkMetadata`, `get_chunk_metadata()`: 두 필드를 청크 meta 에 싣는다.
+- `index/schemas.ChunkPointPayload`: `review_expiry: date | None`(빈 문자열 → None, 기존 RFC3339 직렬화에 포함), `synthetic_degraded: bool = False`. `index/qdrant_store`: `review_expiry` 는 DATETIME 인덱스, `synthetic_degraded` 는 BOOL 인덱스(`BOOL_PAYLOAD_FIELDS`).
+- `retrieval/query_filters.is_document_review_expired(payload, today)`: 만료 여부는 저장하지 않고 조회 시 `review_expiry < today` 로 계산한다.
+- 합성본 제외: `build_qdrant_filter_from_query_filters` / `chunk_payload_matches_query_filters` 에 `synthetic_degraded != true` 를 항상 걸지 않기로 했다. `synthetic_degraded=true` 인 두 문서(`degraded_hana_mortgage_2025`, `degraded_kbstar_deposit_2021`)는 원본 PDF 가 없어 파싱 단계에서 건너뛰어 청크가 0개다. 그래서 정답 청크도 아니고 인덱스에도 없다. 지금 걸면 아무것도 바뀌지 않으면서 "조건 없음 → 필터 None" 경로만 깨진다. 설계 문서는 합성본을 notice 로 알리는 쪽이라 검색에서 빼지 않는다. 필드와 BOOL 인덱스는 있으므로 필요한 호출자가 조건을 더하면 된다.
+
+**Why**
+- 답변 단계의 만료·합성본 notice 에 쓸 메타데이터를 payload 에 둔다(`doc/agent_graph_plan.md`).
+
+**Changed files**
+- `src/schemas.py`, `src/parsing/chunking.py`, `src/index/{schemas,qdrant_store}.py`, `src/retrieval/query_filters.py`, `tests/test_index_chunks.py`, `tests/test_query_filters.py`, `CHANGELOG.md`.
+
+**Verify**
+- payload 의 `review_expiry` RFC3339 직렬화·`synthetic_degraded` bool, `is_document_review_expired`(지남/안 지남/없음)를 테스트했다. `uv run pytest` 186개 통과.
+- 재파싱 전 `chunks.jsonl` 을 백업하고 비교 스크립트로 확인했다. 4424개 청크의 chunk_id 순서, text 를 비롯한 모든 필드, 기존 meta 값이 같고 meta 에 두 키만 더해졌다(문제 0건). `review_expiry` 는 kbstar_deposit_2021·shinhan_orakssil_2025·nh_jangbyeong_2026·im_household_2025·im_mortgage_2024 다섯 문서에 있다.
+- 재인덱싱하니 점 수가 3655 → 3639 로 바뀌었다. 기존 인덱스가 현재 `chunks.jsonl` 과 이미 어긋나 있었다. 지금 `chunks.jsonl` 에 없는 청크 28개가 있었고, 있어야 할 청크 12개가 빠져 있었으며, 공통 청크 3627개 중 1189개는 text 가 달랐다(예전 청킹 결과). 정답 청크는 하나도 없어지지 않았다.
+- 그래서 hybrid 지표가 변경 전 기준선과 같지 않다. seed MRR 0.5677 → 0.5733, Recall@5 0.7500 → 0.7875, 정답 검색 34/40 그대로다. 같은 인덱스로 다시 돌리면 0.5733 / 0.7875 가 그대로 나온다. 차이는 새 meta 필드가 아니라 인덱스를 `chunks.jsonl` 에 맞춘 데서 왔다. 검색 코드는 두 필드를 읽지 않고, BM25 순위(결정적)도 옛 인덱스와 새 인덱스 사이에서 38/40 문항이 달라졌다. student 는 MRR 0.6667, Recall@5 0.5000 그대로다.
+- 다시 맞춘 인덱스에서 `--self-query`: seed MRR 0.6567, Recall@5 0.8500, 39/40. student MRR 0.8333, Recall@5 0.8333, 3/3(이번 실행에서는 Q3 필터가 `product=여신거래` 로 맞았다). self-query 결과는 실행마다 조금씩 다르다.
+
+## 2026-12-17 — BM25·hybrid 검색에 필터 연결 (self-query 2단계)
+
+**What**
+- `retrieval/bm25_search.py`: `rank_chunks_in_bm25_index` / `search_chunks_by_bm25` 에 `query_filters: QueryFilters | None` 를 더했다. 전체 점수를 내림차순으로 훑으면서 `chunk_payload_matches_query_filters` 를 통과한 청크만 top_k 까지 담는다. 필터가 없으면 이전과 같은 순위를 낸다.
+- `retrieval/dense_search.py`: `search_chunks_by_query` 의 `query_filter: models.Filter` 인자를 `query_filters: QueryFilters` 로 바꿨다. 안에서 `build_qdrant_filter_from_query_filters` 로 변환한다. 옛 인자는 호출자가 테스트 하나뿐이라 그 테스트를 옮기고 지웠다.
+- `retrieval/hybrid_search.py`: `search_chunks_by_hybrid_query(..., query_filters=None)` 가 dense·BM25 양쪽에 같은 필터를 넘긴다.
+- `retrieval/query_filters.py`: `relax_query_filters_one_step()`(날짜는 두고 generation → product → issuer → doc_type 순으로 하나씩 뺌, 더 뺄 게 없으면 None), `keep_latest_document_versions()`(같은 (doc_type, issuer, product) 묶음에서 effective_from 이 가장 늦은 판의 청크만 남김, 날짜 없는 문서는 유지, 순서 유지).
+- `run_evaluate_retrieval.py`: `--self-query`. 켜면 질문마다 `extract_query_filters_from_question` 결과를 retriever 에 넘기고, 뽑힌 필터를 출력하며, run 이름이 `<retriever>+selfquery` 가 된다.
+
+**Why**
+- 1단계에서 뽑은 필터를 실제 검색에 걸어야 판본·발행사 구분 문항(S15, S19 등)이 좋아진다. relax·keep_latest 는 이후 retrieve 노드가 쓸 부품이다.
+
+**Changed files**
+- `src/retrieval/{bm25_search,dense_search,hybrid_search,query_filters}.py`, `src/run_evaluate_retrieval.py`, `tests/test_bm25_search.py`, `tests/test_dense_search.py`, `tests/test_query_filters.py`, `CHANGELOG.md`.
+
+**Verify**
+- BM25 필터(점수가 더 높은 다른 발행사 청크를 건너뜀), relax 순서, keep_latest 를 테스트했다. `uv run pytest` 182개 통과.
+- 필터 없이 돌린 hybrid 지표: seed 는 변경 전과 같다. 다만 S30 정답 순위가 7 → 6 으로 바뀌어 MRR 이 0.5677 → 0.5683 이 됐다. 원인은 Cloudflare bge-m3 질의 임베딩이 같은 입력에도 1e-4 정도 흔들리는 것이다. 같은 질의를 세 번 dense 검색하면 점수가 매번 다르고 동점 근처 청크 순서가 바뀐다. 옛 BM25 구현과 새 구현의 S30 top 50 은 완전히 같다. student 는 MRR 0.6667, Recall@5 0.5000 으로 같다.
+- `--self-query`(gpt-5.4-nano): seed MRR 0.5677 → 0.7061, Recall@5 0.7500 → 0.8125, 정답 검색 34/40 → 39/40. student 는 0.6667 / 0.5000 그대로다. Q3 는 모델이 `product=가계대출` 을 붙여 정답(여신거래 약관)을 잘라낸다.
+
+## 2026-12-17 — 질문 → 검색 필터(self-query) 추출 (self-query 1단계)
+
+**What**
+- `src/retrieval/schemas.py`: `QueryFilters`(`doc_type`, `issuer`, `product`, `generation`, `effective_on` = `"latest"` 또는 ISO 날짜). seed golden 의 `expected_filters` 와 같은 모양이다.
+- `src/retrieval/query_filters.py`: `normalize_filter_date()`(`2021-03` → 그 달 말일, `2020.10.22`·`2020년 10월 22일` → ISO, `2021` → 12-31, `latest` 그대로, 해석 불가 → None), `build_qdrant_filter_from_query_filters()`(문자열 필드는 `MatchValue`, 기준일은 "effective_from 이 없거나 ≤ D" 그리고 "effective_to 가 없거나 ≥ D" 를 중첩 `should` 로, `latest` 는 조건 없음, 조건이 없으면 None), 같은 뜻의 파이썬 술어 `chunk_payload_matches_query_filters()`.
+- 날짜 없음 판정은 계획의 `IsNullCondition` 대신 `IsEmptyCondition` 을 쓴다. payload 는 `exclude_none=True` 로 저장돼 빈 날짜 키가 아예 없고, `IsNull` 은 키가 있고 값이 null 일 때만 맞는다. 로컬 Qdrant 에서 날짜 없는 점 2개에 `IsNull` 은 0개, `IsEmpty` 는 2개가 맞았다.
+- `src/agent/self_query.py`: `load_filter_value_vocabulary()`(documents.csv 가 아니라 인덱스 payload 의 고유값), `build_self_query_prompt()`, `drop_values_outside_vocabulary()`, `normalize_query_filter_dates()`, `extract_query_filters_from_question()`(small 모델 + `with_structured_output(SelfQueryOutput)`, 호출 실패 시 빈 필터). `agent/schemas.py` 에 `FilterValueVocabulary`, `SelfQueryOutput`. 가짜 모델의 `selfquery` 응답에서 `rewritten_query` 를 뺐다(rewrite 노드 몫).
+- `evaluation/schemas.py`: `GoldenQuestion.expected_filters`, `SelfQueryEvaluationResult`. `src/run_evaluate_self_query.py`: seed + student 질문마다 필터를 뽑아 기대 필터와 키별로 비교하고, 정답 청크 payload 가 필터를 통과하는 비율(정답 청크 보존율)을 낸다. 기존 평가 스크립트처럼 결과는 stdout 에만 쓴다.
+
+**Why**
+- `search_chunks_by_query` 가 필터를 받지만 질문에서 필터를 뽑는 코드가 없었다. 판본(시행일)·발행사를 구분해야 하는 문항이 필터 없이는 현행본·다른 발행사 문서에 밀린다.
+- 틀린 필터는 정답을 잘라내므로 핵심 지표는 키 일치율이 아니라 정답 청크 보존율이다.
+
+**Changed files**
+- `src/retrieval/{schemas,query_filters}.py`, `src/agent/{self_query,schemas,llm}.py`, `src/evaluation/schemas.py`, `src/run_evaluate_self_query.py`, `tests/test_query_filters.py`, `tests/test_self_query.py`, `CHANGELOG.md`.
+
+**Verify**
+- 날짜 정규화, 빈 필터 → None, issuer + 기준일 필터를 인메모리 Qdrant 에 걸었을 때 유효한 판과 날짜 없는 문서만 남는지, 파이썬 술어의 기간 안/밖, 가짜 모델·고정 응답 스텁·모델 예외를 테스트했다. `uv run pytest` 179개 통과.
+- `uv run python src/run_evaluate_self_query.py`(gpt-5.4-nano)로 프롬프트 규칙을 세 번 고쳤다. 정답 청크 보존율 43/54(79.6%) → 49/54(90.7%) → 49/54 → 51/54(94.4%, 두 번 돌려 둘 다 94.4%).
+- 남은 탈락: S36(질문은 '실손의료보험' 이라 쓰지만 정답은 '실손의료비보험' 으로 적힌 보험사 약관에도 있다. product 하나로는 두 이름을 함께 못 고른다), Q3(일반어 '대출' 에서 `product=가계대출` 을 붙인다). 실행마다 S26·S39 같은 문항이 한 번씩 흔들린다(nano 모델의 비결정성).
+- 스모크: 같은 필터로 dense 검색하면 S15 상위 10개가 모두 `hana_credit_terms_2013`(필터 없이는 2024 판 3개, 2013 판 1개), S19 는 `kakao_deposit_special_2019` 만 남는다.
+
+## 2026-12-17 — 계산 파라미터 추출 (에이전트 그래프 1단계)
+
+**What**
+- `doc/agent_graph_plan.md`의 calc 노드 중 파라미터 추출 부분만 먼저 옮겼다. 계산 함수(`financial_calculators.py`), `law_constants.py`, Tool 호출, 그래프 노드는 아직 없다.
+- `src/calculation/calc_specs.yaml`: 레퍼런스 원본. `function`은 `financial_calculators.<이름>`으로 바꿨다. `calculation_specs.load_calculation_specs()`가 `CalculationSpecs`(`calculators`, `not_calculable`)로 읽는다.
+- `src/agent/calculation_node.py`: `extract_calculation_parameters_with_llm()`(Tool 목록·계산 불가 항목을 넣은 추출 프롬프트 + `with_structured_output(method="function_calling")`), `normalize_extracted_calculation_parameters()`(missing 을 필수 파라미터 이름으로 좁힘 → 질문에 값이 없으면 질문이 줘야 할 필수 항목을 missing 에 추가 → 문자열 숫자 변환), `question_gives_calculation_values()`, `looks_like_calculation_question()`.
+- `src/agent/llm.py`: `get_chat_model_for_role()`(`"provider:model"` + `init_chat_model`, 키가 없으면 `DeterministicFakeChat`), `is_fake_chat_model()`. `src/settings.py`: LLM 설정만 둔다.
+- 레퍼런스와 달리 문자열 숫자 변환을 Tool 호출 시점이 아니라 정규화 단계에서 한다. 이후 노드는 변환된 params 를 그대로 넘긴다.
+
+**Why**
+- LLM 에게는 파라미터 추출만 맡기고 계산은 순수 함수가 한다. 그래프 전체보다 먼저, 추출 결과를 실제 문서로 확인할 수 있는 가장 작은 단위다.
+
+**Changed files**
+- `pyproject.toml`, `uv.lock`(`langchain`, `langchain-openai`, `pydantic-settings`, `pyyaml`), `src/settings.py`, `src/agent/{__init__,llm,schemas,calculation_node}.py`, `src/calculation/{__init__,schemas,calculation_specs}.py`, `src/calculation/calc_specs.yaml`, `tests/test_calculation_parameters.py`, `CHANGELOG.md`.
+
+**Verify**
+- `question_gives_calculation_values`(금액 있음 / 연도만 / 날짜·조항만), 문자열 숫자 변환, missing 좁히기, 질문에 값이 없을 때 예시 금액 차단을 테스트했다. `uv run pytest` 162개 통과.
+- 실 LLM(`openai:gpt-5.4-mini`)으로 seed_golden 계산 문항을 hybrid 검색 top 6 → 추출 → 정규화했다.
+
+| 문항 | 결과 |
+|---|---|
+| S32 중도상환해약금 | 정확. amount 1억, fee_rate_pct 1.4, days 365/1095. 모델이 적은 `rate_pct` missing 은 정규화에서 빠졌다 |
+| S34 해외이용 청구금액 | 정확. 네 값 모두 |
+| S39 해약환급금 | 정확. tool 을 비우고 산출방법서 영역이라고 적었다 |
+| S31 중도해지이율 | 틀림. base 5.0, ratio 0.6 은 맞지만 `months_elapsed=7`, `months_contract=24` 를 빼먹었고 `month_rule` 에 '경과월수 ÷ 계약월수' 를 넣었다 |
+| S33 연체이자 | 틀림. `overdue_interest_amount=500000`, `months_overdue=2` 를 빼먹었다(기본값이면 0원) |
+| S30 면제 여부 | 틀림. 면제 판정(`waiver_months=3`, `months_to_maturity=1`)을 뽑지 않았고, 문서 예시 금액 1억을 amount 로 넣었으며, `fee_rate_pct` 를 빈 문자열로 넣었다 |
+
+- 틀린 세 문항의 공통 원인: 프롬프트의 Tool 목록이 `required` 와 `from_document` 이름만 보여 준다. 질문에서 와야 하는 선택 파라미터(경과·계약 월수, 연체 개월수, 만기까지 남은 개월수)는 모델이 이름을 모른다.
+
 ## 2026-12-17 — bge-reranker-v2-m3 재정렬과 평가 비교 옵션
 
 **What**

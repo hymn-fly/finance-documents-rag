@@ -80,9 +80,11 @@ class ChunkMetadata(TypedDict):
     generation: str
     effective_from: str
     effective_to: str
+    review_expiry: str
     category: str
     format: str
     parser_name: str
+    synthetic_degraded: bool
 
 
 def is_table_of_contents_line(line: str) -> bool:
@@ -426,9 +428,11 @@ def get_chunk_metadata(document: DocumentRecord, parser_name: str) -> ChunkMetad
         generation=document.generation,
         effective_from=document.effective_from,
         effective_to=document.effective_to,
+        review_expiry=document.review_expiry,
         category=document.category,
         format=document.format,
         parser_name=parser_name,
+        synthetic_degraded=document.synthetic_degraded,
     )
 
 

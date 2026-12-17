@@ -1,0 +1,34 @@
+"""Single place for runtime settings. Values come from .env; code only holds defaults."""
+
+import os
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# HuggingFace tokenizers start threads that can deadlock when the reranker loads after another
+# model, so turn them off before anything imports transformers.
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", extra="ignore")
+
+    # LLM: "provider:model" strings, so switching provider is a .env change only.
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    llm_model_main: str = "openai:gpt-5.4-mini"
+    llm_model_small: str = "openai:gpt-5.4-nano"
+    llm_model_local: str = "ollama:qwen3:4b"
+    ollama_base_url: str = "http://localhost:11434"
+
+    # Agent: searches after the first one, and whether bge-reranker reorders the candidates.
+    max_retries: int = 2
+    rerank_enabled: bool = True
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

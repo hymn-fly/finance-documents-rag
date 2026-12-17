@@ -26,13 +26,15 @@ class ChunkPointPayload(BaseModel):
     parser_name: str
     effective_from: date | None = None
     effective_to: date | None = None
+    review_expiry: date | None = None
+    synthetic_degraded: bool = False
 
-    @field_validator("effective_from", "effective_to", mode="before")
+    @field_validator("effective_from", "effective_to", "review_expiry", mode="before")
     @classmethod
     def convert_empty_date_to_none(cls, value: object) -> object:
         return None if value == "" else value
 
-    @field_serializer("effective_from", "effective_to")
+    @field_serializer("effective_from", "effective_to", "review_expiry")
     def serialize_date_as_rfc3339(self, value: date | None) -> str | None:
         if value is None:
             return None

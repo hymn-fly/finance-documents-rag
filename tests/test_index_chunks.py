@@ -52,6 +52,17 @@ def test_payload_serializes_dates():
     assert payload["product"] == "실손의료보험"
 
 
+# 심사 만료일은 RFC3339 로 직렬화되고, 합성본 여부는 bool 그대로 payload 에 남는지 확인
+def test_payload_keeps_review_fields():
+    chunk = make_chunk("doc_a#제1조#1")
+    chunk.meta.update(review_expiry="2023-02-01", synthetic_degraded=True)
+
+    payload = build_chunk_point_payload(chunk).model_dump(mode="json", exclude_none=True)
+
+    assert payload["review_expiry"] == "2023-02-01T00:00:00Z"
+    assert payload["synthetic_degraded"] is True
+
+
 # 텍스트 목록을 batch_size 단위로 나누고 마지막 배치는 남은 개수만 담는지 확인
 def test_split_batches_keeps_remainder():
     batches = list(split_texts_into_batches(["a", "b", "c", "d", "e"], 2))

@@ -2,12 +2,13 @@ import pytest
 
 from index.schemas import ChunkPointPayload
 from retrieval.bm25_search import build_bm25_chunk_index, rank_chunks_in_bm25_index, tokenize_korean_text_for_bm25
+from retrieval.schemas import QueryFilters
 
 
-def make_payload(chunk_id: str, text: str) -> ChunkPointPayload:
+def make_payload(chunk_id: str, text: str, issuer: str = "테스트") -> ChunkPointPayload:
     return ChunkPointPayload(
         chunk_id=chunk_id, doc_id=chunk_id.split("#")[0], text=text, article="", article_title="", seq=1,
-        page_start=1, page_end=1, n_chars=len(text), doc_type="약관", issuer="테스트", product="예금",
+        page_start=1, page_end=1, n_chars=len(text), doc_type="약관", issuer=issuer, product="예금",
         generation="", category="예금", format="pdf", parser_name="test",
     )
 
@@ -44,3 +45,21 @@ def test_bm25_ranks_matching_chunks():
 
     assert [hit.payload.chunk_id for hit in hits] == ["deposit#1", "deposit#2"]
     assert hits[0].score > hits[1].score > 0
+
+
+# 필터를 주면 점수가 더 높아도 조건에 맞지 않는 청크는 건너뛰고, 맞는 청크로 top_k 개를 채우는지 확인
+def test_bm25_applies_query_filters():
+    bm25_chunk_index = build_bm25_chunk_index([
+        make_payload("kb#1", "중도해지 이율과 중도해지 이율 표", issuer="KB국민은행"),
+        make_payload("kakao#1", "중도해지 이율은 연 2.0%입니다", issuer="카카오뱅크"),
+        make_payload("kakao#2", "만기 후 이율 안내", issuer="카카오뱅크"),
+        make_payload("card#1", "신용카드 연회비 안내"),
+        make_payload("loan#1", "주택담보대출 상환 방법"),
+        make_payload("silson#1", "실손의료보험 보험금 청구"),
+    ])
+
+    hits = rank_chunks_in_bm25_index(
+        bm25_chunk_index, "중도해지 이율", top_k=1, query_filters=QueryFilters(issuer="카카오뱅크"),
+    )
+
+    assert [hit.payload.chunk_id for hit in hits] == ["kakao#1"]

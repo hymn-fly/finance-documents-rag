@@ -18,7 +18,8 @@ UPSERT_BATCH_SIZE = 256
 SCROLL_PAGE_SIZE = 1000
 POINT_ID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "finance-documents-rag/chunk")
 KEYWORD_PAYLOAD_FIELDS = ("doc_id", "category", "doc_type", "issuer", "product", "generation", "article")
-DATETIME_PAYLOAD_FIELDS = ("effective_from", "effective_to")
+DATETIME_PAYLOAD_FIELDS = ("effective_from", "effective_to", "review_expiry")
+BOOL_PAYLOAD_FIELDS = ("synthetic_degraded",)
 
 
 def build_point_id_from_chunk_id(chunk_id: str) -> str:
@@ -70,6 +71,9 @@ def create_payload_indexes(client: QdrantClient, collection_name: str) -> None:
 
     for field_name in DATETIME_PAYLOAD_FIELDS:
         client.create_payload_index(collection_name, field_name, field_schema=models.PayloadSchemaType.DATETIME)
+
+    for field_name in BOOL_PAYLOAD_FIELDS:
+        client.create_payload_index(collection_name, field_name, field_schema=models.PayloadSchemaType.BOOL)
 
 
 def delete_points_by_doc_ids(client: QdrantClient, collection_name: str, doc_ids: Sequence[str]) -> None:
