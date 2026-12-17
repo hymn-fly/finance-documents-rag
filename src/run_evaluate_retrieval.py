@@ -1,9 +1,10 @@
 """Run dense, BM25, or hybrid retrieval for golden questions and report ranks, MRR, and Recall@5.
 
 With --rerank, the same candidates are also reranked by bge-reranker-v2-m3 and both runs are reported side by side.
+With --self-query, filters extracted from each question by the self-query model narrow the retrieval.
 
 Usage: uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
-    [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N]
+    [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query]
 """
 import argparse
 import time
@@ -12,6 +13,7 @@ from functools import partial
 from pathlib import Path
 from statistics import mean
 
+from agent.self_query import extract_query_filters_from_question, load_filter_value_vocabulary
 from evaluation.retrieval_evaluation import (
     GOLDEN_QUESTIONS_PATH,
     calculate_recall_at_k,
@@ -31,7 +33,7 @@ PREVIEW_HIT_COUNT = 5
 RECALL_CUTOFF = 5
 PREVIEW_TEXT_CHARS = 80
 SEPARATOR_LINE = "-" * 60
-# Every retriever accepts (query, top_k=, collection_name=) and returns ranked chunks.
+# Every retriever accepts (query, top_k=, collection_name=, query_filters=) and returns ranked chunks.
 SEARCH_FUNCTION_BY_RETRIEVER_NAME: dict[str, Callable[..., list[RetrievedChunk]]] = {
     "dense": search_chunks_by_query,
     "bm25": search_chunks_by_bm25,
@@ -50,6 +52,7 @@ def parse_evaluation_arguments() -> argparse.Namespace:
     )
     argument_parser.add_argument("--rerank", action="store_true", help="also rerank the candidates and compare")
     argument_parser.add_argument("--rerank-candidate-k", type=int, default=DEFAULT_RERANK_CANDIDATE_K)
+    argument_parser.add_argument("--self-query", action="store_true", help="filter retrieval by self-query filters")
 
     return argument_parser.parse_args()
 
@@ -142,17 +145,24 @@ def main() -> None:
         top_k=candidate_k,
         collection_name=command_line_arguments.collection,
     )
-    retriever_name = command_line_arguments.retriever
+    retriever_name = command_line_arguments.retriever + ("+selfquery" if command_line_arguments.self_query else "")
     reranked_run_name = f"{retriever_name}+rerank"
 
-    # Retrieve each question once; with --rerank, rerank the same candidates and report both runs.
+    # Retrieve each question once (after self-query when on); with --rerank, rerank the same candidates too.
     results_by_run_name: dict[str, list[QuestionRetrievalResult]] = {retriever_name: []}
     if command_line_arguments.rerank:
         results_by_run_name[reranked_run_name] = []
     for question in questions:
         print_question_header(question)
+        query_filters = None
+        if command_line_arguments.self_query:
+            query_filters = extract_query_filters_from_question(
+                question.question, vocabulary=load_filter_value_vocabulary(command_line_arguments.collection),
+            )
+            print(f"필터: {query_filters.model_dump(exclude_none=True)}")
+
         retrieval_start_time = time.perf_counter()
-        candidate_chunks = retrieve_pipeline(question.question)
+        candidate_chunks = retrieve_pipeline(question.question, query_filters=query_filters)
         retrieval_ms = measure_elapsed_ms(retrieval_start_time)
 
         result = score_question_retrieval(question, candidate_chunks, top_k, retrieval_ms)

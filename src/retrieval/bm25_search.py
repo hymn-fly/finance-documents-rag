@@ -13,6 +13,8 @@ from rank_bm25 import BM25Okapi
 from index.qdrant_store import DEFAULT_COLLECTION_NAME, load_all_chunk_payloads
 from index.schemas import ChunkPointPayload, RetrievedChunk
 from retrieval.dense_search import DEFAULT_TOP_K, get_local_qdrant_client
+from retrieval.query_filters import chunk_payload_matches_query_filters
+from retrieval.schemas import QueryFilters
 
 ARTICLE_NUMBER_PATTERN = re.compile(r"제\s*(\d+)\s*조(?:\s*의\s*(\d+))?")
 # Content morphemes only: nouns, numerals, verb/adjective stems, roots, foreign/Hanja/number symbols.
@@ -100,21 +102,31 @@ def get_bm25_chunk_index(collection_name: str = DEFAULT_COLLECTION_NAME) -> Bm25
     return bm25_chunk_index
 
 
-def rank_chunks_in_bm25_index(bm25_chunk_index: Bm25ChunkIndex, query: str, top_k: int) -> list[RetrievedChunk]:
+def rank_chunks_in_bm25_index(
+    bm25_chunk_index: Bm25ChunkIndex,
+    query: str,
+    top_k: int,
+    query_filters: QueryFilters | None = None,
+) -> list[RetrievedChunk]:
+    """Score every chunk, then walk down the ranking keeping positive-score chunks that pass the filters."""
     bm25_scores = bm25_chunk_index.bm25.get_scores(tokenize_korean_text_for_bm25(query))
-    ranked_positions = [
-        position for position in np.argsort(-bm25_scores, kind="stable")[:top_k] if bm25_scores[position] > 0
-    ]
 
-    return [
-        RetrievedChunk(score=float(bm25_scores[position]), payload=bm25_chunk_index.chunk_payloads[position])
-        for position in ranked_positions
-    ]
+    ranked_chunks: list[RetrievedChunk] = []
+    for position in np.argsort(-bm25_scores, kind="stable"):
+        if len(ranked_chunks) == top_k or bm25_scores[position] <= 0:
+            break
+
+        chunk_payload = bm25_chunk_index.chunk_payloads[position]
+        if query_filters is None or chunk_payload_matches_query_filters(chunk_payload, query_filters):
+            ranked_chunks.append(RetrievedChunk(score=float(bm25_scores[position]), payload=chunk_payload))
+
+    return ranked_chunks
 
 
 def search_chunks_by_bm25(
     query: str,
     top_k: int = DEFAULT_TOP_K,
     collection_name: str = DEFAULT_COLLECTION_NAME,
+    query_filters: QueryFilters | None = None,
 ) -> list[RetrievedChunk]:
-    return rank_chunks_in_bm25_index(get_bm25_chunk_index(collection_name), query, top_k)
+    return rank_chunks_in_bm25_index(get_bm25_chunk_index(collection_name), query, top_k, query_filters)

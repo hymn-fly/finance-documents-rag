@@ -6,6 +6,7 @@ from index.qdrant_store import DEFAULT_COLLECTION_NAME
 from index.schemas import ChunkPointPayload, RetrievedChunk
 from retrieval.bm25_search import search_chunks_by_bm25
 from retrieval.dense_search import DEFAULT_TOP_K, search_chunks_by_query
+from retrieval.schemas import QueryFilters
 
 DEFAULT_RRF_K = 60
 DEFAULT_CANDIDATE_K = 50
@@ -39,8 +40,13 @@ def search_chunks_by_hybrid_query(
     top_k: int = DEFAULT_TOP_K,
     collection_name: str = DEFAULT_COLLECTION_NAME,
     candidate_k: int = DEFAULT_CANDIDATE_K,
+    query_filters: QueryFilters | None = None,
 ) -> list[RetrievedChunk]:
-    dense_chunks = search_chunks_by_query(query, top_k=candidate_k, collection_name=collection_name)
-    bm25_chunks = search_chunks_by_bm25(query, top_k=candidate_k, collection_name=collection_name)
+    dense_chunks = search_chunks_by_query(
+        query, top_k=candidate_k, collection_name=collection_name, query_filters=query_filters,
+    )
+    bm25_chunks = search_chunks_by_bm25(
+        query, top_k=candidate_k, collection_name=collection_name, query_filters=query_filters,
+    )
 
     return fuse_retrieved_chunks_by_reciprocal_rank([dense_chunks, bm25_chunks], top_k)

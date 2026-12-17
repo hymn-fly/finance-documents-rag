@@ -1,10 +1,11 @@
 from datetime import date
 
-from qdrant_client import QdrantClient, models
+from qdrant_client import QdrantClient
 
 from index.cloudflare_embedding import BGE_M3_DENSE_DIMENSION
 from index.qdrant_store import create_collection_if_missing, upsert_chunk_points
 from retrieval import dense_search
+from retrieval.schemas import QueryFilters
 from schemas import Chunk
 
 CHUNK_META = {
@@ -14,10 +15,10 @@ CHUNK_META = {
 }
 
 
-def make_chunk(chunk_id: str, category: str) -> Chunk:
+def make_chunk(chunk_id: str, issuer: str) -> Chunk:
     return Chunk(
         chunk_id=chunk_id, doc_id=chunk_id.split("#")[0], text=f"{chunk_id} 본문", article="제1조",
-        article_title="목적", seq=1, page_start=1, page_end=1, n_chars=10, meta={**CHUNK_META, "category": category},
+        article_title="목적", seq=1, page_start=1, page_end=1, n_chars=10, meta={**CHUNK_META, "issuer": issuer},
     )
 
 
@@ -30,7 +31,7 @@ def build_search_fixture(monkeypatch) -> None:
     create_collection_if_missing(client, "test")
     upsert_chunk_points(
         client, "test",
-        [make_chunk("near#1", "법령"), make_chunk("far#1", "법령"), make_chunk("card#1", "카드")],
+        [make_chunk("near#1", "법제처"), make_chunk("far#1", "법제처"), make_chunk("card#1", "하나카드")],
         [make_vector(1.0, 0.0), make_vector(0.0, 1.0), make_vector(0.9, 0.1)],
     )
 
@@ -50,11 +51,12 @@ def test_search_returns_ranked_chunks(monkeypatch):
     assert hits[0].payload.effective_from == date(2026, 5, 6)
 
 
-# 메타데이터 필터를 주면 조건에 맞는 청크만 검색되는지 확인
+# 검색 필터(issuer)를 주면 조건에 맞는 청크만 검색되는지 확인
 def test_search_applies_filter(monkeypatch):
     build_search_fixture(monkeypatch)
-    category_filter = models.Filter(must=[models.FieldCondition(key="category", match=models.MatchValue(value="카드"))])
 
-    hits = dense_search.search_chunks_by_query("실손 보험금", query_filter=category_filter, collection_name="test")
+    hits = dense_search.search_chunks_by_query(
+        "실손 보험금", query_filters=QueryFilters(issuer="하나카드"), collection_name="test",
+    )
 
     assert [hit.payload.chunk_id for hit in hits] == ["card#1"]

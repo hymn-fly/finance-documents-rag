@@ -17,7 +17,9 @@ class DocumentRecord(BaseModel):
     generation: str = ""
     effective_from: str = ""
     effective_to: str = ""
+    review_expiry: str = ""
     category: str = ""
+    synthetic_degraded: bool = False
 
 
 type PageReadingOrder = Literal["stream", "xy_cut"]
