@@ -19,7 +19,8 @@ finance-documents-rag/
 │   ├── parsed/                   # 파싱 텍스트, parse_report/page_report CSV
 │   ├── chunks/chunks.jsonl       # 청킹 결과
 │   ├── index/qdrant/             # Qdrant 로컬 저장소
-│   └── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
+│   ├── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
+│   └── eval/                     # 검색 평가 결과 JSON(문항별)
 ├── src/
 │   ├── schemas.py                # 공용 스키마(DocumentRecord, ParseResult, Chunk, DocReport …)
 │   ├── run_parse_documents.py    # 1) 파싱·청킹 실행
@@ -112,8 +113,8 @@ uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 # 2) 임베딩·색인 → data/index/qdrant
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
-# 3) 검색 평가
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...]
+# 3) 검색 평가 → data/eval/retrieval_{골든 파일 이름}_{YYYYMMDD_HHMMSS}.json (--generate-answers: 계산 파라미터를 뽑고 답변도 만든다)
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]
 
 # 4) 질문에 답하기 (--as-of: 이 날짜에 유효한 문서로 답한다)
 uv run python src/run_answer_question.py "하나은행 3년 만기 주담대를 2년 후 1억원 상환하면 중도상환해약금은?(요율 1.4%)" [--as-of YYYY-MM-DD]
@@ -123,3 +124,22 @@ uv run pytest
 ```
 
 `OPENAI_API_KEY`가 없으면 가짜 모델이 동작해 그래프는 돌지만 답변은 만들지 않는다. `LANGSMITH_API_KEY`와 `LANGSMITH_TRACING=true`를 넣으면 LangSmith 프로젝트 `finance-document-rag`에 실행 기록이 남는다. rerank가 느리면 `RERANK_ENABLED=false`로 끈다.
+
+### 질문 답변 API 실행
+
+색인을 만든 뒤 프로젝트 루트에서 서버를 실행한다. 로컬 Qdrant는 한 프로세스가 색인 디렉터리를 점유하므로 서버를 워커 하나로 실행하고, 같은 색인을 사용하는 CLI 작업은 서버를 종료한 뒤 실행한다.
+
+```bash
+uv run uvicorn run_answer_api:app --app-dir src --workers 1
+```
+
+두 경로 모두 JSON 본문에 `question`과 선택적인 `as_of`(YYYY-MM-DD)를 받는다.
+
+- `POST /api`는 답변과 인용 근거, 안내, 실행 경로를 JSON으로 반환한다.
+- `POST /api/stream`은 서버 전송 이벤트(SSE)로 완료한 단계마다 `progress` 이벤트를 보내고, 마지막 `answer` 이벤트에 동일한 답변 형식을 담는다. 실행 도중 실패하면 `error` 이벤트로 종료한다.
+
+```bash
+curl -N http://127.0.0.1:8000/api/stream \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"정기예금 만기 후 이율은?","as_of":"2025-02-01"}'
+```

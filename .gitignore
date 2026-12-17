@@ -10,6 +10,7 @@ data/chunks/
 data/raw/
 data/ocr_cache/
 data/index/
+data/eval/
 
 ## verification evidence (verify-finance-rag skill)
 .verify-evidence/

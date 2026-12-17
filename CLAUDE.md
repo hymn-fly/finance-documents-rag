@@ -17,7 +17,7 @@ uv run pytest -k judge_page               # by keyword
 # Pipeline (run in order)
 uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]     # → data/parsed/, data/chunks/chunks.jsonl
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]  # → data/index/qdrant
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...]
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]  # → data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json
 uv run python src/run_answer_question.py "<question>" [--as-of YYYY-MM-DD]   # answer one question
 
 uv run python src/graph/parse_graph.py    # render parse_graph.png
