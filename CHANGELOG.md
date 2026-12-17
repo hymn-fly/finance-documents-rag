@@ -12,12 +12,13 @@
 - 응답의 정렬 보장과 `top_k` 기본값이 문서에 없어, 후보 수만큼 `top_k`를 보내고 `id`로 점수를 맞춘다. 빠진 `id`가 있으면 오류를 낸다.
 
 **Changed files**
-- `backend/index/{cloudflare_client,cloudflare_embedding,schemas}.py`, `backend/retrieval/{cloudflare_rerank,rerank,dense_search,schemas}.py`, `backend/settings.py`, `backend/agent/{nodes.py,policy.yaml}`, `backend/run_{evaluate_retrieval,index_chunks}.py`, `tests/test_{rerank,agent_graph,answer_api,api_log}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `.claude/skills/verify-finance-rag/features/evaluate-retrieval.md`, `CHANGELOG.md`.
+- `backend/index/{cloudflare_client,cloudflare_embedding,schemas}.py`, `backend/retrieval/{cloudflare_rerank,rerank,dense_search,schemas}.py`, `backend/settings.py`, `backend/agent/{nodes.py,policy.yaml}`, `backend/run_{evaluate_retrieval,index_chunks}.py`, `tests/test_{rerank,agent_graph,answer_api,api_log}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `.claude/skills/verify-finance-rag/features/evaluate-retrieval.md`, `doc/architecture_review.md`, `CHANGELOG.md`.
 
 **Verify**
 - `uv run pytest`: 229개 통과.
 - `RERANK_PROVIDER=cloudflare`로 `run_answer_question.py`의 중도상환해약금 질문을 실행했다(색인은 복사본 사용). 후보 10개 rerank 호출이 0.41초 걸렸고 점수는 0.02~0.99였다. 답변은 466,666원이다.
-- 골든셋 품질 비교와 `--rerank-provider` 실제 평가는 실행하지 않았다. 긴 청크가 모델 입력 한도에서 잘리는지도 확인하지 않았다.
+- `seed_golden.jsonl` 40문항, `--self-query --rerank --rerank-provider local cloudflare --rerank-candidate-k 10`(같은 후보, 1회): MRR은 rerank 없음 0.662, 로컬 0.783, Cloudflare 0.724. Recall@5는 0.813, 0.863, 0.825. 검색 + rerank 중앙값은 로컬 3.8초, Cloudflare 0.8초. 찾은 문항은 모두 37개. 자세한 결과와 기본값 결정은 ADR-006에 있다.
+- 긴 청크가 모델 입력 한도에서 잘리는지는 확인하지 않았다.
 
 ## 2026-12-17 — frontend 설치·빌드 실패 수정
 
