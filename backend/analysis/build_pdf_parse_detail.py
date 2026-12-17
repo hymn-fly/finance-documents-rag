@@ -3,7 +3,7 @@ the columns chars / whitespace_ratio / hangul_ratio / broken_char_ratio.
 
 Ratios are left blank for pages with 0 chars (the ratio is undefined there).
 
-Usage: uv run python src/build_pdf_parse_detail.py   (run run_parse_documents.py first)
+Usage: PYTHONPATH=backend uv run python backend/analysis/build_pdf_parse_detail.py   (run run_parse_documents.py first)
 """
 import csv
 

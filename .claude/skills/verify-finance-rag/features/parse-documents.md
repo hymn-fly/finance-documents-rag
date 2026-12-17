@@ -13,7 +13,7 @@
 
 ## How to get to it (user POV)
 
-- `uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]`
+- `uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]`
 
 ## Driving it with verify.sh
 
@@ -21,12 +21,12 @@ Preconditions:
 
 - The sandbox was created with `$S up <RUN_ID>`, and the doctor reports OK.
 
-- **Mixed formats.** Run `$S run <RUN_ID> parse -- python src/run_parse_documents.py --only fss_case_001 hanacard_std_2017 law_fcpa_xml`. The exit code is `0`. stdout has one `[JUDGE] <doc_id>: <verdict>` line and one `[OK  ] <doc_id> / <parser>` line per document, and ends with `[JUDGE SUMMARY] 3 documents: pass=...`.
+- **Mixed formats.** Run `$S run <RUN_ID> parse -- python backend/run_parse_documents.py --only fss_case_001 hanacard_std_2017 law_fcpa_xml`. The exit code is `0`. stdout has one `[JUDGE] <doc_id>: <verdict>` line and one `[OK  ] <doc_id> / <parser>` line per document, and ends with `[JUDGE SUMMARY] 3 documents: pass=...`.
 - **Outputs written.** Run `ls $SB/data/parsed`. It lists `<doc_id>_<parser>.txt` for each succeeded document plus `parse_summary.csv`, `parse_report.csv`, and `parse_page_report.csv`. Pages in each `.txt` are separated by `----- page break -----`.
 - **Chunks.** Run `grep -c '"doc_id": "fss_case_001"' $SB/data/chunks/chunks.jsonl`. The count equals the chunk count on that document's `[OK  ]` line.
 - **Page verdicts.** Run `grep '^hanacard_std_2017,' $SB/data/parsed/parse_page_report.csv | cut -d, -f3,5,6 | head`. Each row shows the page number, the verdict (`pass`/`reparse`/`ocr`/`fail`/`llm`), and the reasons.
-- **Custom output.** Run `$S run <RUN_ID> parse-out -- python src/run_parse_documents.py --only fss_case_001 --output data/chunks/alt.jsonl`. stdout prints the path ending in `data/chunks/alt.jsonl`, and the file exists in `$SB`.
-- **Missing file.** Run `$S run <RUN_ID> parse-skip -- python src/run_parse_documents.py --only degraded_kbstar_deposit_2021`. stdout shows `[SKIP] degraded_kbstar_deposit_2021: file not found`, and the exit code is `0`.
+- **Custom output.** Run `$S run <RUN_ID> parse-out -- python backend/run_parse_documents.py --only fss_case_001 --output data/chunks/alt.jsonl`. stdout prints the path ending in `data/chunks/alt.jsonl`, and the file exists in `$SB`.
+- **Missing file.** Run `$S run <RUN_ID> parse-skip -- python backend/run_parse_documents.py --only degraded_kbstar_deposit_2021`. stdout shows `[SKIP] degraded_kbstar_deposit_2021: file not found`, and the exit code is `0`.
 - **Proof.** Copy `parse_report.csv`, `parse_page_report.csv`, and the `grep` output for the chunks you claim into `.verify-evidence/<RUN_ID>/`.
 
 ## Gotchas

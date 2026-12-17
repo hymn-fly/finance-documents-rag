@@ -1,7 +1,7 @@
 # 계산 Tool 명세.
 #
 # LLM 은 이 파일을 보고 "어떤 파라미터를 문서에서 뽑아야 하는지"만 안다. 산식은
-# src/calculation/financial_calculators.py 의 순수 함수에 있고 모델은 손대지 않는다.
+# backend/calculation/financial_calculators.py 의 순수 함수에 있고 모델은 손대지 않는다.
 #
 # required 가 하나라도 문서에 없으면 계산하지 않고 확인 요청으로 분기한다.
 # 그것이 "빈칸 '( )%' 문서"에서 숫자를 지어내지 않는 유일한 방법이다.

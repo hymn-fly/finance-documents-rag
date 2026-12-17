@@ -1,7 +1,7 @@
 """Print chunks of one document from chunks.jsonl, one at a time, to eyeball chunking quality.
 
 Usage:
-  uv run python src/analysis/inspect_chunks.py DOC_ID [START [END]] [--no-pause] [--chunks-path PATH]
+  uv run python backend/analysis/inspect_chunks.py DOC_ID [START [END]] [--no-pause] [--chunks-path PATH]
 
 START / END are 0-based positions of the chunk within the document (in file order),
 with END exclusive, like a Python slice: `DOC_ID 3 6` shows chunks 3, 4, 5.
@@ -15,8 +15,8 @@ import json
 import sys
 from pathlib import Path
 
-SRC_DIR = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(SRC_DIR))
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
 
 from parsing.chunking import CHUNKS_JSONL_PATH  # noqa: E402
 from schemas import Chunk  # noqa: E402

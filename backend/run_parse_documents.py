@@ -1,9 +1,9 @@
 """Parse and chunk every file listed in data/documents.csv.
 
-Usage: uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
+Usage: uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 Outputs: data/parsed/<doc_id>_<parser_name>.txt, data/parsed/parse_summary.csv,
 data/parsed/parse_report.csv, data/parsed/parse_page_report.csv, and the chunks JSONL file.
-The default chunks JSONL path is src/data/chunks/chunks.jsonl.
+The default chunks JSONL path is data/chunks/chunks.jsonl.
 """
 import argparse
 import csv

@@ -1,8 +1,8 @@
 """Embed chunks with Cloudflare bge-m3 and index them into a local Qdrant collection.
 
 Usage:
-  uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...]
-  uv run python src/run_index_chunks.py --delete-doc DOC_ID ...
+  uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...]
+  uv run python backend/run_index_chunks.py --delete-doc DOC_ID ...
 
 Each document found in the chunks file replaces its previous points (delete by doc_id, then upsert).
 Documents absent from the chunks file are left untouched; remove them explicitly with --delete-doc.

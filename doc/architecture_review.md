@@ -59,7 +59,7 @@
 - 결과가 아래 기준을 모두 만족하면 그 결과를 채택하고 다른 파서는 실행하지 않는다.
   - 공백 비율 ≥ 0.1, 한글 비율 ≥ 0.1, 깨진 문자 비율 < 0.05 (문서 전체 기준)
 - 미달이면 pymupdf → pypdf 순으로 폴백한다. 셋 다 미달이면 시도한 결과를 모두 저장하고 로그에 남긴다.
-- 구현: `src/run_parse_documents.py`(`parse_document_with_fallback`), 임계값은 `src/text_quality.py`.
+- 구현은 `backend/graph/parse_graph.py`의 `build_document_parse_graph()`에 있고, 텍스트 품질 지표는 `backend/parsing/text_quality.py`에서 계산한다.
 
 ### 이유
 - 공백·한글 비율 모두에서 pdfplumber의 편차(표준편차, IQR)가 세 파서 중 가장 작아, 문서가 달라도 출력 품질이 일정하다고 판단했다.
@@ -91,7 +91,7 @@
 - 그래서 한국어 형태소 기반 BM25 키워드 검색을 추가하고, 두 결과를 합치는 hybrid 검색을 만들어 비교했다.
 
 ### 기준
-- `data/golden/seed_golden.jsonl` 40문항에 대해 `src/run_evaluate_retrieval.py`(top-10)로 측정한다.
+- `data/golden/seed_golden.jsonl` 40문항에 대해 `backend/run_evaluate_retrieval.py`(top-10)로 측정한다.
 - **MRR**(첫 정답 순위의 역수 평균)과 **Recall@5**(정답 청크 중 상위 5개에 든 비율)를 주 지표로 보고, top-10 안에서 정답을 찾은 문항 수를 함께 본다.
 
 ### 검토한 선택지와 근거 데이터
@@ -101,7 +101,7 @@
 | bm25 | Qdrant payload 전체를 Kiwi 형태소로 토큰화 → `rank_bm25.BM25Okapi` (메모리) |
 | hybrid | dense 상위 50 + bm25 상위 50 → RRF(k=60) 결합 → 상위 k |
 
-BM25 토크나이저 규칙 (`src/retrieval/bm25_search.py`)
+BM25 토크나이저 규칙 (`backend/retrieval/bm25_search.py`)
 - 조항번호는 `제15조` / `제4조의2` 정규형 토큰 하나로 만들고, 원문에서 지운 뒤 Kiwi에 넘긴다(숫자 이중 계산 방지).
 - Kiwi 품사 중 내용어(NNG, NNP, NR, VV, VA, XR, SL, SN, SH)만 남긴다. 불규칙 활용 태그(`VV-I` 등)는 기본 태그로 비교한다. 숫자 끝 마침표는 뗀다(`2024.` → `2024`).
 - 사용자 사전은 쓰지 않는다. 복합어를 한 토큰으로 묶으면 띄어 쓴 문서("중도해지 이율")와 매칭되지 않는다.
@@ -136,7 +136,7 @@ BM25 토크나이저 규칙 (`src/retrieval/bm25_search.py`)
 
 ### 결정
 - 평가 CLI의 기본 검색을 **hybrid**로 한다 (`--retriever {dense,bm25,hybrid}`, 기본값 `hybrid`).
-- 구현: `src/retrieval/bm25_search.py`, `src/retrieval/hybrid_search.py`(`fuse_retrieved_chunks_by_reciprocal_rank`), `src/index/qdrant_store.py`(`load_all_chunk_payloads`). 세 검색 모두 `list[RetrievedChunk]`를 반환해 평가 코드는 그대로 쓴다.
+- 구현: `backend/retrieval/bm25_search.py`, `backend/retrieval/hybrid_search.py`(`fuse_retrieved_chunks_by_reciprocal_rank`), `backend/index/qdrant_store.py`(`load_all_chunk_payloads`). 세 검색 모두 `list[RetrievedChunk]`를 반환해 평가 코드는 그대로 쓴다.
 - BM25 코퍼스는 `chunks.jsonl`이 아니라 Qdrant payload에서 읽는다. dense와 BM25가 항상 같은 청크 집합을 본다.
 
 ### 이유
@@ -217,7 +217,7 @@ hybrid 행은 ADR-002 수치와 같다. 평가 코드를 바꾼 뒤에도 기존
 
 ### 결정
 - reranker를 구현하되 기본 검색 경로에는 넣지 않는다. 평가 CLI에서 `--rerank`를 줄 때만 실행하고, 같은 후보로 `<retriever>`와 `<retriever>+rerank`를 나란히 출력한다(`--rerank-candidate-k`, 기본 50).
-- 구현: `src/retrieval/rerank.py`(`rerank_chunks_by_bge_reranker`, `sort_chunks_by_rerank_scores`). 입출력은 다른 검색과 같은 `list[RetrievedChunk]`이고, `score`는 rerank 점수(0~1)로 바뀐다.
+- 구현: `backend/retrieval/rerank.py`(`rerank_chunks_by_bge_reranker`, `sort_chunks_by_rerank_scores`). 입출력은 다른 검색과 같은 `list[RetrievedChunk]`이고, `score`는 rerank 점수(0~1)로 바뀐다.
 - 모델은 로컬 캐시에서 먼저 읽는다(`local_files_only=True`). 캐시가 있어도 Hub 메타데이터 요청이 SSL read에서 10분 넘게 멈춘 적이 있어서다. 캐시에 없을 때만 내려받는다.
 
 ### 이유
@@ -287,7 +287,7 @@ hybrid 행은 ADR-002 수치와 같다. 평가 코드를 바꾼 뒤에도 기존
 
 ### 결정
 - 평가 CLI에서 `--self-query`를 줄 때만 필터를 적용한다. 기본 검색은 hybrid 그대로다.
-- 구현: `src/agent/self_query.py`(추출), `src/retrieval/query_filters.py`(Qdrant 필터 변환과 payload 판정). dense, BM25, hybrid 모두 같은 `QueryFilters`를 받는다.
+- 구현: `backend/agent/self_query.py`(추출), `backend/retrieval/query_filters.py`(Qdrant 필터 변환과 payload 판정). dense, BM25, hybrid 모두 같은 `QueryFilters`를 받는다.
 - 허용값은 인덱스 payload에 있는 값으로 제한하고, 그 밖의 값은 버린다.
 - 실손 상품명은 `실손의료보험` 하나로 쓴다. `documents.csv`에서 `sf_silson_2605`와 `db_silson_2101`의 `실손의료비보험`을 바꿨다.
 
@@ -310,7 +310,7 @@ hybrid 행은 ADR-002 수치와 같다. 평가 코드를 바꾼 뒤에도 기존
 
 ### 부록: 문항별 추출 필터
 추출 4회의 결과다. 값이 갈린 문항은 나온 횟수를 함께 적었다. 순위는 hybrid → hybrid+selfquery 1/2/3회차이고 `-`는 상위 10개에 없다는 뜻이다.
-다시 뽑으려면 `uv run python src/run_evaluate_self_query.py`를 실행한다. 문항마다 추출 필터, 기대 필터, 탈락한 정답 청크가 출력된다.
+다시 뽑으려면 `uv run python backend/run_evaluate_self_query.py`를 실행한다. 문항마다 추출 필터, 기대 필터, 탈락한 정답 청크가 출력된다.
 
 | ID | 질문 | 추출 필터 | 첫 정답 순위 |
 |---|---|---|---|
@@ -366,7 +366,7 @@ hybrid 행은 ADR-002 수치와 같다. 평가 코드를 바꾼 뒤에도 기존
 - **Status:** Accepted
 
 ### 배경
-- 질의응답 에이전트(`src/agent/agent_graph.py`)의 레퍼런스는 질문마다 LLM으로 검색어를 재작성하고, 재작성 검색어와 원 질문을 각각 검색해 RRF로 합친다(이중 질의).
+- 질의응답 에이전트(`backend/agent/agent_graph.py`)의 레퍼런스는 질문마다 LLM으로 검색어를 재작성하고, 재작성 검색어와 원 질문을 각각 검색해 RRF로 합친다(이중 질의).
 - ADR-003은 rerank를 평가 옵션으로만 두었다. 그때는 후보가 50개였고 에이전트는 후보가 10개다.
 
 ### 기준
@@ -414,4 +414,4 @@ hybrid 행은 ADR-002 수치와 같다. 평가 코드를 바꾼 뒤에도 기존
 - 재작성 모델이나 프롬프트를 바꿀 때
 - 후보 수나 답변에 넣는 근거 수를 바꿀 때
 
-재현: `uv run python src/run_evaluate_retrieval.py --golden-path data/golden/seed_golden.jsonl --self-query --query-mode original rewritten both --rerank --rerank-candidate-k 10`
+재현: `uv run python backend/run_evaluate_retrieval.py --golden-path data/golden/seed_golden.jsonl --self-query --query-mode original rewritten both --rerank --rerank-candidate-k 10`

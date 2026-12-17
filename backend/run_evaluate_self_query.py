@@ -3,7 +3,7 @@
 The key number is gold chunk survival: the share of gold chunks whose payload still passes the
 extracted filters. A filter that drops a gold chunk makes retrieval worse, whatever else it gets right.
 
-Usage: uv run python src/run_evaluate_self_query.py [--golden-paths PATH ...] [--collection NAME]
+Usage: uv run python backend/run_evaluate_self_query.py [--golden-paths PATH ...] [--collection NAME]
 """
 import argparse
 from pathlib import Path

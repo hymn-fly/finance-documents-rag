@@ -9,12 +9,12 @@ A user searches the indexed chunks with a Korean query (dense BGE-M3 search over
 - `eval-guard` stops with `ValueError: Gold chunk ids not found in <collection>` when a gold chunk is not indexed.
 - `eval-options` sets the question file, collection, and depth with `--golden-path`, `--collection`, and `--top-k`.
 - `eval-json` saves one record per run and question: expected and generated answers, gold and retrieved chunk ids, filters, calculation parameters, and scores. `--output` sets the path. The default is `data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json`. `extracted_filters` is `null` without `--self-query`.
-- `eval-parameters` fills the calculation fields with `--extract-parameters`. It runs the agent's calculation step on the top chunks of each run (`retrieval.top_k` in `src/agent/policy.yaml`).
+- `eval-parameters` fills the calculation fields with `--extract-parameters`. It runs the agent's calculation step on the top chunks of each run (`retrieval.top_k` in `backend/agent/policy.yaml`).
 - `eval-answers` fills `generated_answer`, `answer_notices`, and `evidence_grade` with `--generate-answers`. It runs the agent's grading, calculation, and answer steps on the same chunks, so it also fills the calculation fields.
 
 ## How to get to it (user POV)
 
-- `uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]`. The default golden file is `data/golden/student_q.jsonl`.
+- `uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]`. The default golden file is `data/golden/student_q.jsonl`.
 - Ad hoc search from Python with `retrieval.dense_search.search_chunks_by_query(query, top_k=...)`.
 
 ## Driving it with verify.sh
@@ -25,7 +25,7 @@ Preconditions:
 - The sandbox has an index, either from `$S up <RUN_ID> --with-index` (the user's current index) or from an index drive.
 
 - **Ad hoc search.** Run `$S run <RUN_ID> search -- python -c "from retrieval.dense_search import search_chunks_by_query as s; [print(round(h.score,3), h.payload.chunk_id) for h in s('리볼빙 수수료', top_k=5)]"`. It prints 5 lines of `score chunk_id`, with `hanacard_std_2017#...` among them when that document is indexed.
-- **Golden evaluation.** Run `$S run <RUN_ID> eval -- python src/run_evaluate_retrieval.py --golden-path data/golden/student_q.jsonl --top-k 10`. The exit code is `0`. stdout has one block per question, then `[SUMMARY] MRR: x.xxxx | Recall@5: x.xxxx`, and ends with `JSON 저장: <path>`. The JSON file is in the sandbox's `data/eval/`.
+- **Golden evaluation.** Run `$S run <RUN_ID> eval -- python backend/run_evaluate_retrieval.py --golden-path data/golden/student_q.jsonl --top-k 10`. The exit code is `0`. stdout has one block per question, then `[SUMMARY] MRR: x.xxxx | Recall@5: x.xxxx`, and ends with `JSON 저장: <path>`. The JSON file is in the sandbox's `data/eval/`.
 - **Guard.** Run the evaluation against a sandbox index that does not contain the gold documents, such as a fresh sandbox where only `fss_case_001` was indexed. It exits non-zero and stderr shows `Gold chunk ids not found in finance_chunks_bge_m3: ...`.
 - **Before/after.** For a retrieval or chunking change, run the golden evaluation in two sandboxes with the same inputs (old code and new code) and record both `[SUMMARY]` lines.
 - **Proof.** The `eval.stdout` and `eval.cmd` files, plus the summary lines. Copy the JSON file from the sandbox to the evidence folder before `down`.

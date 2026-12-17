@@ -13,7 +13,7 @@ This includes the calculation step, so --extract-parameters is not needed with i
 Every evaluation saves one JSON record per run and question (see RetrievalEvaluationRecord), by default to
 data/eval/retrieval_<golden file stem>_<YYYYMMDD_HHMMSS>.json.
 
-Usage: uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
+Usage: uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
     [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query]
     [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers]
     [--output PATH]

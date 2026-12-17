@@ -1,6 +1,6 @@
 """Answer one customer question from the indexed finance documents.
 
-Usage: uv run python src/run_answer_question.py "<질문>" [--as-of YYYY-MM-DD]
+Usage: uv run python backend/run_answer_question.py "<질문>" [--as-of YYYY-MM-DD]
 """
 import argparse
 from datetime import date

@@ -5,11 +5,11 @@ description: Drive the finance-documents-rag pipeline (CLI batch scripts: parse 
 
 # Verify finance-documents-rag
 
-The user surface is four CLI scripts run with `uv run python src/<script>.py`. Each one is a short batch job, so nothing stays running. The risk is the user's data instead. Every script writes to fixed paths under `data/` (`data/parsed/*.csv`, `data/chunks/chunks.jsonl`, `data/index/qdrant`). Local Qdrant also allows only one process at a time. **Never run the pipeline scripts in the repo root to verify something.** Run them through `verify.sh`, which runs them in a sandbox.
+The user surface is four CLI scripts run with `uv run python backend/<script>.py`. Each one is a short batch job, so nothing stays running. The risk is the user's data instead. Every script writes to fixed paths under `data/` (`data/parsed/*.csv`, `data/chunks/chunks.jsonl`, `data/index/qdrant`). Local Qdrant also allows only one process at a time. **Never run the pipeline scripts in the repo root to verify something.** Run them through `verify.sh`, which runs them in a sandbox.
 
-All paths in the code come from `__file__`, so a copy of `src/` placed in another folder reads and writes that folder's `data/`. `verify.sh up` builds that folder:
+All paths in the code come from `__file__`, so a copy of `backend/` placed in another folder reads and writes that folder's `data/`. `verify.sh up` builds that folder:
 
-- `src/` is copied from the working tree as it is now, including uncommitted edits.
+- `backend/` is copied from the working tree, including uncommitted edits. Local logs and Python caches are excluded.
 - `data/raw`, `data/bundled`, `data/ocr_cache`, `data/golden`, `data/documents.csv`, and `.env` are symlinked from the repo. Treat them as read-only.
 - `data/parsed`, `data/chunks`, and `data/index` start empty and belong to the sandbox.
 
@@ -31,26 +31,26 @@ $S up <RUN_ID> --with-index          # also copy repo data/index/qdrant (search/
 
 The sandbox is ready when the helper prints `[verify] READY sandbox=... evidence=...`. Run `uv sync` once in the repo first if the doctor reports missing deps. There are no migrations, seeds, or servers. The pipeline's starting data is `data/raw` plus `data/documents.csv`.
 
-If you edit `src/` after `up`, the sandbox still holds the old code. Run `down` and then `up` again before you drive.
+If you edit `backend/` after `up`, the sandbox still holds the old code. Run `down` and then `up` again before you drive.
 
 ## Doctor
 
 ```bash
-$S doctor <RUN_ID>            # offline: marker, src freshness, uv deps, inputs, .env keys present, sandbox outputs
+$S doctor <RUN_ID>            # offline: marker, backend freshness, uv deps, inputs, .env keys present, sandbox outputs
 $S doctor <RUN_ID> --online   # plus one bge-m3 embedding call to prove the Cloudflare token works
 ```
 
-Run the doctor first and again whenever something looks wrong. The check passes when the output ends with `[verify] doctor OK`. A `warn sandbox src differs` line means you are about to test stale code. Run `--online` before any index, search, or evaluate drive, because offline checks only test that the keys are present, not that they are valid.
+Run the doctor first and again whenever something looks wrong. The check passes when the output ends with `[verify] doctor OK`. A `warn sandbox backend differs` line means you are about to test stale code. Run `--online` before any index, search, or evaluate drive, because offline checks only test that the keys are present, not that they are valid.
 
 ## Drive
 
 Every drive goes through `run`, which runs the command inside the sandbox using the repo's uv environment. It saves `<LABEL>.cmd`, `.stdout`, `.stderr`, and `.exit` to the evidence folder and returns the command's exit code:
 
 ```bash
-$S run <RUN_ID> <LABEL> -- python src/run_parse_documents.py --only fss_case_001 knia_3500_scan
-$S run <RUN_ID> <LABEL> -- python src/run_index_chunks.py --only fss_case_001
-$S run <RUN_ID> <LABEL> -- python src/run_evaluate_retrieval.py --golden-path data/golden/seed_golden.jsonl --top-k 10
-$S run <RUN_ID> <LABEL> -- python -c "from retrieval.dense_search import search_chunks_by_query as s; [print(round(h.score,3), h.payload.chunk_id) for h in s('리볼빙 수수료', top_k=5)]"
+$S run <RUN_ID> <LABEL> -- python backend/run_parse_documents.py --only fss_case_001 knia_3500_scan
+$S run <RUN_ID> <LABEL> -- python backend/run_index_chunks.py --only fss_case_001
+$S run <RUN_ID> <LABEL> -- python backend/run_evaluate_retrieval.py --golden-path data/golden/seed_golden.jsonl --top-k 10
+$S run <RUN_ID> <LABEL> -- env PYTHONPATH=backend python -c "from retrieval.dense_search import search_chunks_by_query as s; [print(round(h.score,3), h.payload.chunk_id) for h in s('리볼빙 수수료', top_k=5)]"
 ```
 
 Use `--only DOC_ID ...` to keep parse and index runs small. Full-corpus parsing has 51 documents, and the 492-page `law_silson_std_pdf` dominates the run time. Doc IDs come from the first column of `data/documents.csv`. The feature recipes are in [`features/README.md`](features/README.md). Read the matching feature file before you drive.

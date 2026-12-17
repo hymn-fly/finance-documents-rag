@@ -300,7 +300,7 @@ hana_credit_terms_2009 pymupdf 출력을 새 기준으로 판정한 결과:
 
 숫자를 일괄 정규화하던 중간 방식에서 지워졌던 양식 코드 40줄도 최종 방식에서 보존했다. 예를 들어 `3-06-1031(6-1) (2024.10 개정)`은 페이지마다 코드 값이 달라 각각 다른 줄로 구분된다.
 
-청크 JSONL 두 곳을 재생성했고, `uv run --locked pytest -q`에서 142개 테스트가 통과했다. 구현은 [chunking.py](../src/parsing/chunking.py), 변경 기록은 [CHANGELOG.md](../CHANGELOG.md)에 있다.
+청크 JSONL 두 곳을 재생성했고, `uv run --locked pytest -q`에서 142개 테스트가 통과했다. 구현은 [chunking.py](../backend/parsing/chunking.py), 변경 기록은 [CHANGELOG.md](../CHANGELOG.md)에 있다.
 
 ## 2026-12-01 — 단일 열 본문 박스 제외와 열린 PDF 표 보완
 
@@ -338,7 +338,7 @@ PDF 30개 1,359쪽의 표 후보 1,384개를 비교했다. 표 문장을 생성�
 | 안쪽 구분선이 남은 표 | iM 가계대출 2쪽 인지세 표는 `고객부담`과 `회사부담`을 별도 행으로 유지했고, 오른쪽의 `10억원 초과` 열을 복원했다. |
 | 1행 머리글·단일 열 본문 박스 | 열린 표 보완 후에도 DB 실손 17쪽의 `구분 / 필요서류 / 비고` 머리글과 KB 약관 10쪽의 본문 출력이 유지됐다. |
 
-`uv run --locked pytest -q`에서 전체 테스트 147개가 통과했다. 구현은 [pdf_tables.py](../src/parsing/pdf_tables.py)와 [parsers.py](../src/parsing/parsers.py), 사례 검증은 [test_parsers.py](../tests/test_parsers.py)에 있다.
+`uv run --locked pytest -q`에서 전체 테스트 147개가 통과했다. 구현은 [pdf_tables.py](../backend/parsing/pdf_tables.py)와 [parsers.py](../backend/parsing/parsers.py), 사례 검증은 [test_parsers.py](../tests/test_parsers.py)에 있다.
 
 ### 한계
 

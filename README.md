@@ -21,13 +21,14 @@ finance-documents-rag/
 │   ├── index/qdrant/             # Qdrant 로컬 저장소
 │   ├── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
 │   └── eval/                     # 검색 평가 결과 JSON(문항별)
-├── src/
+├── backend/
 │   ├── schemas.py                # 공용 스키마(DocumentRecord, ParseResult, Chunk, DocReport …)
 │   ├── run_parse_documents.py    # 1) 파싱·청킹 실행
 │   ├── run_index_chunks.py       # 2) 임베딩·Qdrant 색인
 │   ├── run_evaluate_retrieval.py # 3) 검색 평가
 │   ├── run_evaluate_self_query.py # 질문에서 뽑은 필터 평가
 │   ├── run_answer_question.py    # 4) 질문에 답하기
+│   ├── run_answer_api.py         # 질문 답변 HTTP API
 │   ├── settings.py               # .env 설정(LLM, 재시도 상한, rerank)
 │   ├── graph/                    # LangGraph ingestion graph와 State 스키마
 │   ├── parsing/                  # 포맷별 파서, 품질 판정, OCR 캐시, 표 추출, 청킹
@@ -42,7 +43,7 @@ finance-documents-rag/
 
 ## Ingestion Graph
 
-`src/graph/parse_graph.py`의 `build_document_parse_graph()`가 문서 한 건 단위로 실행하는 LangGraph.
+`backend/graph/parse_graph.py`의 `build_document_parse_graph()`가 문서 한 건 단위로 실행하는 LangGraph.
 
 ```mermaid
 flowchart TD
@@ -76,11 +77,11 @@ flowchart TD
 - `reparse_pages`와 `ocr_pages`는 병렬 실행되며, 복구 텍스트가 품질 판정을 통과하면 `pass`, 아니면 `llm`.
 - `llm_fallback`도 통과하지 못하면 `fail`. 통과 페이지가 하나라도 있으면 문서는 `chunk`로 간다(실패 페이지는 빈 텍스트로 남겨 물리 페이지 번호 유지).
 
-그래프 이미지 생성: `uv run python src/graph/parse_graph.py` → `parse_graph.png`
+그래프 이미지는 `PYTHONPATH=backend uv run python -m graph.parse_graph`로 생성한다.
 
 ## 질의응답 Graph
 
-`src/agent/agent_graph.py`의 `answer_customer_question()`이 질문 한 건을 처리한다. 개인정보는 그래프에 넣기 전에 가린다.
+`backend/agent/agent_graph.py`의 `answer_customer_question()`이 질문 한 건을 처리한다. 개인정보는 그래프에 넣기 전에 가린다.
 
 ```mermaid
 flowchart TD
@@ -108,16 +109,16 @@ uv sync
 cp .env.example .env   # Cloudflare 계정/토큰, OpenAI 키, (선택) LangSmith 키 입력
 
 # 1) 파싱·청킹 → data/parsed/, data/chunks/chunks.jsonl
-uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
+uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 
 # 2) 임베딩·색인 → data/index/qdrant
-uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
+uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
 # 3) 검색 평가 → data/eval/retrieval_{골든 파일 이름}_{YYYYMMDD_HHMMSS}.json (--generate-answers: 계산 파라미터를 뽑고 답변도 만든다)
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]
+uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]
 
 # 4) 질문에 답하기 (--as-of: 이 날짜에 유효한 문서로 답한다)
-uv run python src/run_answer_question.py "하나은행 3년 만기 주담대를 2년 후 1억원 상환하면 중도상환해약금은?(요율 1.4%)" [--as-of YYYY-MM-DD]
+uv run python backend/run_answer_question.py "하나은행 3년 만기 주담대를 2년 후 1억원 상환하면 중도상환해약금은?(요율 1.4%)" [--as-of YYYY-MM-DD]
 
 # 테스트
 uv run pytest
@@ -130,7 +131,7 @@ uv run pytest
 색인을 만든 뒤 프로젝트 루트에서 서버를 실행한다. 로컬 Qdrant는 한 프로세스가 색인 디렉터리를 점유하므로 서버를 워커 하나로 실행하고, 같은 색인을 사용하는 CLI 작업은 서버를 종료한 뒤 실행한다.
 
 ```bash
-uv run uvicorn run_answer_api:app --app-dir src --workers 1
+uv run uvicorn run_answer_api:app --app-dir backend --workers 1
 ```
 
 두 경로 모두 JSON 본문에 `question`과 선택적인 `as_of`(YYYY-MM-DD)를 받는다.
