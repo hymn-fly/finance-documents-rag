@@ -19,7 +19,8 @@ finance-documents-rag/
 │   ├── parsed/                   # 파싱 텍스트, parse_report/page_report CSV
 │   ├── chunks/chunks.jsonl       # 청킹 결과
 │   ├── index/qdrant/             # Qdrant 로컬 저장소
-│   └── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
+│   ├── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
+│   └── eval/                     # 검색 평가 결과 JSON(문항별)
 ├── src/
 │   ├── schemas.py                # 공용 스키마(DocumentRecord, ParseResult, Chunk, DocReport …)
 │   ├── run_parse_documents.py    # 1) 파싱·청킹 실행
@@ -112,8 +113,8 @@ uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 # 2) 임베딩·색인 → data/index/qdrant
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
-# 3) 검색 평가
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...]
+# 3) 검색 평가 → data/eval/retrieval_{골든 파일 이름}_{YYYYMMDD_HHMMSS}.json (--generate-answers: 계산 파라미터를 뽑고 답변도 만든다)
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]
 
 # 4) 질문에 답하기 (--as-of: 이 날짜에 유효한 문서로 답한다)
 uv run python src/run_answer_question.py "하나은행 3년 만기 주담대를 2년 후 1억원 상환하면 중도상환해약금은?(요율 1.4%)" [--as-of YYYY-MM-DD]

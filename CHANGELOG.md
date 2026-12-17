@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## 2026-12-17 — 검색 평가 결과와 답변을 문항별 JSON 으로 저장
+
+**What**
+- `src/run_evaluate_retrieval.py`: 실행할 때마다 run 과 문항마다 한 항목씩 JSON 으로 저장하고 마지막 줄에 경로를 출력한다. 기본 경로는 `data/eval/retrieval_{골든 파일 이름}_{YYYYMMDD_HHMMSS}.json` 이고 `--output PATH` 로 바꾼다.
+- `expected_answer`(골든 정답)는 항상 저장한다. `--generate-answers` 를 켜면 에이전트의 판정·계산·답변 노드를 그대로 불러 `generated_answer`, `answer_notices`(심의필 만료, 근거 부족 등 답변에 붙는 안내), `evidence_grade` 도 채운다. 답변 호출이 실패하면 로그를 남기고 그 문항의 답변만 `null` 로 둔다.
+- `--extract-parameters`: 답변 없이 계산 Tool 과 파라미터만 채운다. `calculate_with_extracted_parameters()` 를 그대로 부른다.
+- 두 옵션은 run 마다 상위 `retrieval.top_k`(`policy.yaml`, 8)개 청크를 쓴다. `--top-k` 가 이보다 작아도 8개를 검색한다. 옵션이 없으면 검색 개수는 전과 같다.
+- `src/evaluation/schemas.py`: `RetrievalEvaluationRecord`. `src/evaluation/retrieval_json.py`: 항목 생성, 저장, 기본 경로.
+- 검색 run 과 rerank run 에 중복되던 채점·출력·누적 코드를 `RetrievalRun` 목록을 도는 반복문 하나로 합쳤다.
+- `.gitignore`: 다른 생성 데이터처럼 `data/eval/` 을 제외한다.
+
+**Why**
+- 결과를 출력만 해서 실행이 끝나면 문항별 검색 청크, 필터, 계산 파라미터, 답변을 다시 볼 수 없었다.
+
+**주의**
+- 파라미터와 답변은 이 평가가 검색한 청크로 만든다. 평가는 기준일로 판본을 고르지 않고 재검색도 하지 않으므로 에이전트의 최종 답변과 다를 수 있다.
+- 꺼 둔 단계의 값은 `null` 이다. `--self-query` 를 켰는데 뽑힌 필터가 없으면 `extracted_filters` 는 `{}` 다.
+
+**Changed files**
+- `src/run_evaluate_retrieval.py`, `src/evaluation/{schemas,retrieval_json}.py`, `tests/test_retrieval_json.py`, `.gitignore`, `README.md`, `CLAUDE.md`, `.claude/skills/verify-finance-rag/features/evaluate-retrieval.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest` 203개 통과, 11개 건너뜀(커밋 내용만 꺼낸 폴더라 원본 문서가 없다). 새 테스트 2개는 저장한 JSON 을 다시 읽은 값과 꺼 둔 단계의 `null` 을 확인한다.
+- 변경 전후 화면 비교: student 3문항을 `--rerank --rerank-candidate-k 10` 으로 돌려 시간과 마지막 경로 줄만 다른 것을 확인했다(JSON 으로 바꾸기 전 CSV 판에서 확인).
+- seed 40문항을 `--self-query --rerank --rerank-candidate-k 10 --generate-answers` 로 1회 돌렸다. 80개 항목의 질문·정답·정답 chunk_id 가 골든 파일과 같고, 답변이 빈 항목은 없다. JSON 으로 다시 계산한 MRR·Recall@5 는 화면의 요약과 같다(rerank 없이 0.664 / 0.825, rerank 후 0.778 / 0.863).
+- 생성 답변의 정답 여부는 자동으로 채점하지 않는다.
 ## 2026-12-17 — 질의응답 에이전트 그래프와 CLI
 
 **What**

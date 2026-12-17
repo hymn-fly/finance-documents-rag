@@ -97,6 +97,10 @@ class AgentState(TypedDict, total=False):
     trace: Annotated[list[str], operator.add]
 
 
+class AnswerProgress(BaseModel):
+    step: str
+
+
 class CustomerAnswer(BaseModel):
     """Final graph state plus the elapsed time, as returned to callers of the agent."""
 

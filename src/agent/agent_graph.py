@@ -1,8 +1,11 @@
 """Customer answer graph: question → search → evidence grading → calculation → answer or abstention."""
 
 import time
+from collections.abc import Iterator
+from contextlib import closing
 from datetime import date
 from functools import lru_cache
+from typing import cast
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
@@ -22,7 +25,7 @@ from agent.nodes import (
     route_after_grade,
 )
 from agent.personal_information import mask_personal_information
-from agent.schemas import AgentState, CustomerAnswer
+from agent.schemas import AgentState, AnswerProgress, CustomerAnswer
 
 
 @lru_cache
@@ -73,18 +76,48 @@ def build_customer_answer(final_state: AgentState, elapsed_ms: float) -> Custome
     )
 
 
+def build_initial_answer_state(question: str, as_of: date | None) -> AgentState:
+    # Mask before the graph: LangSmith records the graph input, so a node would be too late.
+    masked_question = mask_personal_information(question)
+
+    return {
+        "question": masked_question.text,
+        "detected_personal_information": masked_question.detected_kinds,
+        "as_of": as_of.isoformat() if as_of else None,
+    }
+
+
 def answer_customer_question(question: str, as_of: date | None = None) -> CustomerAnswer:
     """Answer one question; as_of fixes the reference date whatever the question says."""
     start_time = time.perf_counter()
     configure_langsmith_tracing()
 
-    # Mask before the graph: LangSmith records the graph input, so a node would be too late.
-    masked_question = mask_personal_information(question)
-    initial_state: AgentState = {
-        "question": masked_question.text,
-        "detected_personal_information": masked_question.detected_kinds,
-        "as_of": as_of.isoformat() if as_of else None,
-    }
+    initial_state = build_initial_answer_state(question, as_of)
     final_state = build_customer_answer_graph().invoke(initial_state, {"run_name": "customer_answer"})
 
     return build_customer_answer(final_state, elapsed_ms=round(1000 * (time.perf_counter() - start_time), 1))
+
+
+def stream_customer_answer(question: str, as_of: date | None = None) -> Iterator[AnswerProgress | CustomerAnswer]:
+    # Use the same timing and tracing setup as the one-shot answer.
+    start_time = time.perf_counter()
+    configure_langsmith_tracing()
+
+    # Mask the input before subscribing to graph snapshots.
+    final_state = build_initial_answer_state(question, as_of)
+    completed_step_count = 0
+    graph_stream = build_customer_answer_graph().stream(
+        final_state, {"run_name": "customer_answer"}, stream_mode="values", version="v2",
+    )
+
+    # Each snapshot contains the full trace, so only send steps added since the previous snapshot.
+    with closing(graph_stream):
+        for state_snapshot in graph_stream:
+            final_state = cast(AgentState, state_snapshot["data"])
+            completed_steps = final_state.get("trace", [])
+            for step in completed_steps[completed_step_count:]:
+                yield AnswerProgress(step=step)
+            completed_step_count = len(completed_steps)
+
+    # The last snapshot holds the full answer and its evidence.
+    yield build_customer_answer(final_state, elapsed_ms=round(1000 * (time.perf_counter() - start_time), 1))
