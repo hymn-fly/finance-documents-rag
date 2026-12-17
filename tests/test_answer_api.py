@@ -28,7 +28,7 @@ def answer_api_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
     monkeypatch.setattr(agent_graph, "configure_langsmith_tracing", lambda: None)
     monkeypatch.setattr("agent.llm.has_credentials_for_model", lambda model_spec: False)
     monkeypatch.setattr(nodes, "extract_query_filters_from_question", lambda question: QueryFilters())
-    monkeypatch.setattr(nodes, "rerank_chunks_by_bge_reranker", lambda query, chunks, top_k: chunks[:top_k])
+    monkeypatch.setattr(nodes, "rerank_chunks_by_provider", lambda query, chunks, top_k, provider: chunks[:top_k])
     monkeypatch.setattr(
         agent_retrieval, "search_chunks_by_multiple_queries",
         lambda queries, top_k, query_filters: [RetrievedChunk(score=1.0, payload=evidence)],

@@ -1,4 +1,4 @@
-"""Cross-encoder reranking of retrieved chunks with BAAI/bge-reranker-v2-m3 (runs locally)."""
+"""Cross-encoder reranking of retrieved chunks: bge-reranker-v2-m3 locally, or bge-reranker-base on Cloudflare."""
 
 from functools import cache
 
@@ -6,6 +6,9 @@ import torch
 from sentence_transformers import CrossEncoder
 
 from index.schemas import RetrievedChunk
+from retrieval.cloudflare_rerank import score_texts_with_cloudflare_bge_reranker
+from retrieval.dense_search import get_cloudflare_credentials
+from retrieval.schemas import RerankProvider
 
 RERANKER_MODEL_NAME = "BAAI/bge-reranker-v2-m3"
 # Chunks are at most 1,200 characters, which fits in 1,024 tokens with the query.
@@ -52,3 +55,24 @@ def rerank_chunks_by_bge_reranker(query: str, candidate_chunks: list[RetrievedCh
     rerank_scores = get_bge_reranker().predict(query_chunk_pairs, batch_size=RERANKER_BATCH_SIZE).tolist()
 
     return sort_chunks_by_rerank_scores(candidate_chunks, rerank_scores, top_k)
+
+
+def rerank_chunks_by_cloudflare_bge_reranker(
+    query: str, candidate_chunks: list[RetrievedChunk], top_k: int,
+) -> list[RetrievedChunk]:
+    if not candidate_chunks:
+        return []
+
+    chunk_texts = [candidate_chunk.payload.text for candidate_chunk in candidate_chunks]
+    rerank_scores = score_texts_with_cloudflare_bge_reranker(query, chunk_texts, get_cloudflare_credentials())
+
+    return sort_chunks_by_rerank_scores(candidate_chunks, rerank_scores, top_k)
+
+
+def rerank_chunks_by_provider(
+    query: str, candidate_chunks: list[RetrievedChunk], top_k: int, provider: RerankProvider,
+) -> list[RetrievedChunk]:
+    if provider == "cloudflare":
+        return rerank_chunks_by_cloudflare_bge_reranker(query, candidate_chunks, top_k)
+
+    return rerank_chunks_by_bge_reranker(query, candidate_chunks, top_k)

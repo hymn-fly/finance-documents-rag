@@ -1,5 +1,40 @@
 # CHANGELOG
 
+## 2026-12-17 — Cloudflare reranker 선택 추가
+
+**What**
+- `RERANK_PROVIDER=cloudflare`(`.env`)이면 에이전트가 Cloudflare Workers AI의 `@cf/baai/bge-reranker-base`로 재정렬한다. 기본값 `local`은 기존 `bge-reranker-v2-m3` 로컬 실행 그대로다.
+- 평가 CLI에 `--rerank-provider {local,cloudflare} ...`를 추가했다. 여러 개를 주면 같은 후보로 각각 실행해 `+rerank`, `+rerank-cloudflare`로 나란히 출력한다.
+- 임베딩에 있던 Cloudflare 자격 증명·URL·재시도 코드를 `index/cloudflare_client.py`로 옮겨 임베딩과 rerank가 함께 쓴다. 재시도 로그 머리말은 `[EMBED RETRY]`에서 `[CLOUDFLARE RETRY]`로 바뀌었다.
+
+**Why**
+- 로컬 모델을 띄우지 않고도 rerank를 쓸 수 있게 한다.
+- 응답의 정렬 보장과 `top_k` 기본값이 문서에 없어, 후보 수만큼 `top_k`를 보내고 `id`로 점수를 맞춘다. 빠진 `id`가 있으면 오류를 낸다.
+
+**Changed files**
+- `backend/index/{cloudflare_client,cloudflare_embedding,schemas}.py`, `backend/retrieval/{cloudflare_rerank,rerank,dense_search,schemas}.py`, `backend/settings.py`, `backend/agent/{nodes.py,policy.yaml}`, `backend/run_{evaluate_retrieval,index_chunks}.py`, `tests/test_{rerank,agent_graph,answer_api,api_log}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `.claude/skills/verify-finance-rag/features/evaluate-retrieval.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest`: 229개 통과.
+- `RERANK_PROVIDER=cloudflare`로 `run_answer_question.py`의 중도상환해약금 질문을 실행했다(색인은 복사본 사용). 후보 10개 rerank 호출이 0.41초 걸렸고 점수는 0.02~0.99였다. 답변은 466,666원이다.
+- 골든셋 품질 비교와 `--rerank-provider` 실제 평가는 실행하지 않았다. 긴 청크가 모델 입력 한도에서 잘리는지도 확인하지 않았다.
+
+## 2026-12-17 — frontend 설치·빌드 실패 수정
+
+**What**
+- `frontend/pnpm-lock.yaml` 을 다시 생성했다. `rolldown`·`magic-string` 1.5.1 → 1.5.0, `@oxc-project/types` 0.163.0 → 0.162.0. `package.json` 은 그대로다.
+- `exampleQuestions.ts` 를 `exampleQuestionList.ts` 로 바꾸고 import 두 곳을 고쳤다.
+
+**Why**
+- 배포된 지 24시간이 안 된 버전이 lockfile 에 있어 pnpm 의 `minimumReleaseAge` 정책이 설치를 거부했다.
+- `ExampleQuestions.tsx` 와 `exampleQuestions.ts` 는 대소문자와 확장자만 달라, 대소문자를 구분하지 않는 macOS 에서 `App.tsx` 가 컴포넌트 대신 데이터 파일을 불러왔다.
+
+**Changed files**
+- `frontend/pnpm-lock.yaml`, `frontend/src/chat/exampleQuestionList.ts`(구 `exampleQuestions.ts`), `frontend/src/chat/ExampleQuestions.tsx`, `frontend/src/App.test.tsx`, `CHANGELOG.md`.
+
+**Verify**
+- macOS 에서 `cd frontend && pnpm install --frozen-lockfile && pnpm test && pnpm build`: 설치 성공, 테스트 9개 통과, 빌드 성공.
+
 ## 2026-12-17 — 채팅 UI(frontend) 추가, src → backend 이름 변경, 답변 글자 스트리밍, 요청 로그
 
 **What**

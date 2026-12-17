@@ -17,7 +17,7 @@ uv run pytest -k judge_page               # by keyword
 # Pipeline (run in order)
 uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]     # → data/parsed/, data/chunks/chunks.jsonl
 uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]  # → data/index/qdrant
-uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]  # → data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json
+uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-provider {local,cloudflare} ...] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]  # → data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json
 uv run python backend/run_answer_question.py "<question>" [--as-of YYYY-MM-DD]   # answer one question
 
 uv run python backend/graph/parse_graph.py    # render parse_graph.png
@@ -49,7 +49,7 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 
 **Answer graph** (`backend/agent/agent_graph.py`, `answer_customer_question()`): preprocess → selfquery → retrieve → grade, then calc → answer, or bump_retry → rewrite → retrieve (at most `settings.max_retries`), or abstain. State is `AgentState` in `agent/schemas.py`; `notices` and `trace` merge by reducer, so nodes return only new entries.
 - Personal information is masked in `answer_customer_question()` before the graph starts, because LangSmith records the graph input. Never put the raw question in the state.
-- The first search uses only the question; a retry adds an LLM rewrite (ADR-005). `retrieval/agent_retrieval.py` relaxes filters that match nothing and keeps the version in force on the reference date.
+- The first search uses only the question; a retry adds an LLM rewrite (ADR-005). `retrieval/agent_retrieval.py` relaxes filters that match nothing and keeps the version in force on the reference date. `RERANK_PROVIDER` picks the reranker: `local` (bge-reranker-v2-m3, default) or `cloudflare` (bge-reranker-base on Workers AI).
 - calc: the LLM picks a calculator from the question, then fills a JSON schema generated from that function's signature and `calculation/calc_specs.yaml`. `calculation/financial_calculators.py` does the arithmetic and rejects bad units through `validate_call`. `calculation/` must not import from `agent/`.
 - Customer-facing messages live in `agent/policy.yaml`, loaded into `AgentPolicy`.
 - `stream_customer_answer()` subscribes to LangGraph `updates` (→ `AnswerProgress` per node, with the node's `state_update` excluded from JSON), `messages` (→ `AnswerToken`, only from the `answer` node) and `values` (→ final `CustomerAnswer`, the canonical text).

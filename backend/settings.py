@@ -6,6 +6,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from retrieval.schemas import RerankProvider
+
 # HuggingFace tokenizers start threads that can deadlock when the reranker loads after another
 # model, so turn them off before anything imports transformers.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
@@ -24,9 +26,10 @@ class Settings(BaseSettings):
     llm_model_local: str = "ollama:qwen3:4b"
     ollama_base_url: str = "http://localhost:11434"
 
-    # Agent: searches after the first one, and whether bge-reranker reorders the candidates.
+    # Agent: searches after the first one, and whether and where a bge-reranker reorders the candidates.
     max_retries: int = 2
     rerank_enabled: bool = True
+    rerank_provider: RerankProvider = "local"
 
 
 @lru_cache

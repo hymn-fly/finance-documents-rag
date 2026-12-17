@@ -1,5 +1,5 @@
 # 에이전트 정책. 고객에게 그대로 나가는 문구와 검색 개수는 코드가 아니라 여기서 바꾼다.
-# 재검색 상한(max_retries)과 rerank 사용 여부는 settings.py(.env)에서 정한다.
+# 재검색 상한(max_retries)과 rerank 사용 여부·실행 위치는 settings.py(.env)에서 정한다.
 policy_version: "2026-12-17.1"
 
 retrieval:

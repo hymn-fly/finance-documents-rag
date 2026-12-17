@@ -1,4 +1,4 @@
-import { EXAMPLE_QUESTIONS, type ExampleQuestion } from "./exampleQuestions";
+import { EXAMPLE_QUESTIONS, type ExampleQuestion } from "./exampleQuestionList";
 
 export function ExampleQuestions({ onAsk }: { onAsk: (example: ExampleQuestion) => void }) {
   return (

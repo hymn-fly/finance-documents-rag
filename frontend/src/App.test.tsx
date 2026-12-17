@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "./App";
-import { EXAMPLE_QUESTIONS } from "./chat/exampleQuestions";
+import { EXAMPLE_QUESTIONS } from "./chat/exampleQuestionList";
 import { buildCustomerAnswer, buildServerSentEventBody, buildStreamingResponse, CLAUSE_TEXT } from "./testing/answerFixtures";
 
 afterEach(() => {

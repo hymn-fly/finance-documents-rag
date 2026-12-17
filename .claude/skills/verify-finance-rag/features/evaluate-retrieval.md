@@ -14,7 +14,7 @@ A user searches the indexed chunks with a Korean query (dense BGE-M3 search over
 
 ## How to get to it (user POV)
 
-- `uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]`. The default golden file is `data/golden/student_q.jsonl`.
+- `uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-provider {local,cloudflare} ...] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]`. The default golden file is `data/golden/student_q.jsonl`.
 - Ad hoc search from Python with `retrieval.dense_search.search_chunks_by_query(query, top_k=...)`.
 
 ## Driving it with verify.sh

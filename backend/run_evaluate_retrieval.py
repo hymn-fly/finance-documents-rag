@@ -1,6 +1,7 @@
 """Run dense, BM25, or hybrid retrieval for golden questions and report ranks, MRR, and Recall@5.
 
-With --rerank, the same candidates are also reranked by bge-reranker-v2-m3 and both runs are reported side by side.
+With --rerank, the same candidates are also reranked and the runs are reported side by side: by bge-reranker-v2-m3 on
+this machine (--rerank-provider local, the default), by bge-reranker-base on Cloudflare (cloudflare), or by each.
 With --self-query, filters extracted from each question by the self-query model narrow the retrieval.
 With --query-mode, search with the question, its LLM rewrite, or both fused; several modes are compared in one
 process, so they share the same filters and the same rewrite of each question.
@@ -14,7 +15,8 @@ Every evaluation saves one JSON record per run and question (see RetrievalEvalua
 data/eval/retrieval_<golden file stem>_<YYYYMMDD_HHMMSS>.json.
 
 Usage: uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
-    [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query]
+    [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-provider {local,cloudflare} ...]
+    [--rerank-candidate-k N] [--self-query]
     [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers]
     [--output PATH]
 """
@@ -26,7 +28,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from statistics import mean
-from typing import NamedTuple
+from typing import NamedTuple, get_args
 
 from agent.calculation_node import calculate_with_extracted_parameters
 from agent.nodes import abstain_without_evidence, answer_with_evidence, grade_evidence
@@ -53,7 +55,8 @@ from retrieval.agent_retrieval import search_chunks_by_multiple_queries
 from retrieval.bm25_search import search_chunks_by_bm25
 from retrieval.dense_search import DEFAULT_TOP_K, get_local_qdrant_client, search_chunks_by_query
 from retrieval.hybrid_search import search_chunks_by_hybrid_query
-from retrieval.rerank import DEFAULT_RERANK_CANDIDATE_K, rerank_chunks_by_bge_reranker
+from retrieval.rerank import DEFAULT_RERANK_CANDIDATE_K, rerank_chunks_by_provider
+from retrieval.schemas import RerankProvider
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +73,9 @@ SEARCH_FUNCTION_BY_RETRIEVER_NAME: dict[str, Callable[..., list[RetrievedChunk]]
 DEFAULT_RETRIEVER_NAME = "hybrid"
 ORIGINAL_QUERY_MODE = "original"
 QUERY_MODES = (ORIGINAL_QUERY_MODE, "rewritten", "both")
+RUN_NAME_SUFFIX_BY_RERANK_PROVIDER: dict[RerankProvider, str] = {
+    "local": "+rerank", "cloudflare": "+rerank-cloudflare",
+}
 
 
 class RetrievalRun(NamedTuple):
@@ -89,6 +95,10 @@ def parse_evaluation_arguments() -> argparse.Namespace:
         "--retriever", choices=SEARCH_FUNCTION_BY_RETRIEVER_NAME, default=DEFAULT_RETRIEVER_NAME,
     )
     argument_parser.add_argument("--rerank", action="store_true", help="also rerank the candidates and compare")
+    argument_parser.add_argument(
+        "--rerank-provider", nargs="+", choices=get_args(RerankProvider), default=["local"],
+        help="where --rerank runs; several providers rerank the same candidates",
+    )
     argument_parser.add_argument("--rerank-candidate-k", type=int, default=DEFAULT_RERANK_CANDIDATE_K)
     argument_parser.add_argument("--self-query", action="store_true", help="filter retrieval by self-query filters")
     argument_parser.add_argument(
@@ -268,10 +278,14 @@ def main() -> None:
             retrieval_runs = [RetrievalRun(run_name, candidate_chunks, retrieval_ms)]
 
             if command_line_arguments.rerank:
-                rerank_start_time = time.perf_counter()
-                reranked_chunks = rerank_chunks_by_bge_reranker(question.question, candidate_chunks, output_k)
-                reranked_ms = retrieval_ms + measure_elapsed_ms(rerank_start_time)
-                retrieval_runs.append(RetrievalRun(f"{run_name}+rerank", reranked_chunks, reranked_ms))
+                for rerank_provider in dict.fromkeys(command_line_arguments.rerank_provider):
+                    rerank_start_time = time.perf_counter()
+                    reranked_chunks = rerank_chunks_by_provider(
+                        question.question, candidate_chunks, output_k, rerank_provider,
+                    )
+                    reranked_ms = retrieval_ms + measure_elapsed_ms(rerank_start_time)
+                    reranked_run_name = run_name + RUN_NAME_SUFFIX_BY_RERANK_PROVIDER[rerank_provider]
+                    retrieval_runs.append(RetrievalRun(reranked_run_name, reranked_chunks, reranked_ms))
 
             # Score and print each run, and record what the agent's steps read from its own chunks.
             for retrieval_run in retrieval_runs:

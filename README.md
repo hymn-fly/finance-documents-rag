@@ -119,7 +119,7 @@ uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
 # 3) 검색 평가 → data/eval/retrieval_{골든 파일 이름}_{YYYYMMDD_HHMMSS}.json (--generate-answers: 계산 파라미터를 뽑고 답변도 만든다)
-uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]
+uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-provider {local,cloudflare} ...] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]
 
 # 4) 질문에 답하기 (--as-of: 이 날짜에 유효한 문서로 답한다)
 uv run python backend/run_answer_question.py "하나은행 3년 만기 주담대를 2년 후 1억원 상환하면 중도상환해약금은?(요율 1.4%)" [--as-of YYYY-MM-DD]
@@ -128,7 +128,7 @@ uv run python backend/run_answer_question.py "하나은행 3년 만기 주담대
 uv run pytest
 ```
 
-`OPENAI_API_KEY`가 없으면 가짜 모델이 동작해 그래프는 돌지만 답변은 만들지 않는다. `LANGSMITH_API_KEY`와 `LANGSMITH_TRACING=true`를 넣으면 LangSmith 프로젝트 `finance-document-rag`에 실행 기록이 남는다. rerank가 느리면 `RERANK_ENABLED=false`로 끈다.
+`OPENAI_API_KEY`가 없으면 가짜 모델이 동작해 그래프는 돌지만 답변은 만들지 않는다. `LANGSMITH_API_KEY`와 `LANGSMITH_TRACING=true`를 넣으면 LangSmith 프로젝트 `finance-document-rag`에 실행 기록이 남는다. rerank가 느리면 `RERANK_ENABLED=false`로 끄거나, `RERANK_PROVIDER=cloudflare`로 바꿔 로컬 모델(`bge-reranker-v2-m3`) 대신 Cloudflare Workers AI의 `bge-reranker-base`를 쓴다(기본값 `local`).
 
 ### 질문 답변 API 실행
 
