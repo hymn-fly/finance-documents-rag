@@ -1,5 +1,34 @@
 # CHANGELOG
 
+## 2026-12-17 — Kiwi BM25 검색과 RRF 하이브리드 검색
+
+**What**
+- `src/retrieval/bm25_search.py`: Qdrant 컬렉션의 payload 전체를 scroll로 읽어 BM25(`rank_bm25.BM25Okapi`) 색인을 컬렉션별로 한 번 만든다. dense 검색과 같은 chunk_id 집합을 쓴다.
+- 토큰화는 `제 15 조`·`제4조의2`·`제015조`를 `제15조`·`제4조의2`로 정규화한 뒤 원문에서 지우고, 나머지를 Kiwi로 형태소 분석해 NNG·NNP·NR·VV·VA·XR·SL·SN·SH만 남긴다. 불규칙 활용 태그(`VV-I` 등)는 `-` 앞 기본 태그로 비교하고, SN 끝의 `.`(`2024.`)은 지운다. 사용자 사전과 별도 숫자 정규식은 쓰지 않는다.
+- `src/retrieval/hybrid_search.py`: dense와 BM25에서 각각 상위 50개를 받아 RRF(`1 / (60 + rank)` 합)로 합치고 top_k를 반환한다. 동점은 먼저 나온 순서를 유지한다.
+- `src/run_evaluate_retrieval.py`: `--retriever {dense,bm25,hybrid}` 추가. 기본값은 `hybrid`로 바뀌었다. 기존 dense 평가는 `--retriever dense`로 실행한다. 요약에 실행한 retriever 이름을 출력한다.
+- `src/index/qdrant_store.py`: `load_all_chunk_payloads()` 추가.
+
+**Why**
+- dense 검색만으로는 조항 번호, 상품명, 숫자처럼 정확히 일치해야 하는 키워드 질의를 놓친다. 조항 번호의 숫자를 Kiwi가 다시 `15`로 쪼개면 같은 숫자가 두 번 세어져서 먼저 표준 토큰으로 바꾼다.
+
+**Changed files**
+- `pyproject.toml`, `uv.lock`(`kiwipiepy`, `rank-bm25`), `src/index/qdrant_store.py`, `src/retrieval/{bm25_search,hybrid_search}.py`, `src/run_evaluate_retrieval.py`, `tests/test_{bm25,hybrid}_search.py`, `README.md`, `CLAUDE.md`, `CHANGELOG.md`.
+
+**Verify**
+- `tokenize_korean_text_for_bm25()`, `rank_chunks_in_bm25_index()`, `fuse_retrieved_chunks_by_reciprocal_rank()`를 검증했다. `uv run pytest` 154개 통과.
+- 로컬 컬렉션 `finance_chunks_bge_m3`의 3,655개 청크로 BM25 색인을 만드는 데 5.0~5.3초(3회)가 걸렸다. 대부분 Kiwi 토큰화 시간이다(8스레드 3.6초, 1스레드 17.9초). 첫 질문의 경과 시간에 색인 생성 시간이 포함된다.
+- `student_q.jsonl`(3문항) 결과. 문항 수가 적어 방향만 확인하는 용도다.
+
+| retriever | 정답 검색 | first_rank | MRR | Recall@5 |
+|---|---:|---|---:|---:|
+| dense | 2/3 | Q1=1, Q2=2, Q3=None | 0.5000 | 0.5000 |
+| bm25 | 3/3 | Q1=1, Q2=3, Q3=8 | 0.4861 | 0.5000 |
+| hybrid | 2/3 | Q1=1, Q2=1, Q3=None | 0.6667 | 0.5000 |
+
+- Q3 정답은 dense 26위, BM25 8위라 RRF 점수(1/86 + 1/68)가 상위 10개에 들지 못했다.
+- `seed_golden.jsonl`은 세 retriever 모두 정답 청크 80개 중 24개가 색인에 없어 `Gold chunk ids not found in finance_chunks_bge_m3` 오류로 중단된다. gold_chunk_ids를 갱신해야 비교할 수 있다.
+
 ## 2026-12-01 — 열린 PDF 표 보완과 단일 열 판정
 
 - `complete_open_sided_table()`에서 기존 표보다 30pt 이상 뻗은 가로 구분선이 세 개 이상이면 확장을 시도한다. 원래 표를 가로지르는 안쪽 구분선을 보존하고, 행 높이의 90% 이상을 덮는 세로선과 양 끝을 경계로 사용한다. 명시 경계에서 표가 하나로 검출되고, 서로 다른 값이 두 칸 이상 있는 행과 기존 표 밖의 텍스트가 확인되면 보완을 적용한다.

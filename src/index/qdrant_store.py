@@ -15,6 +15,7 @@ QDRANT_LOCAL_PATH = PROJECT_ROOT / "data" / "index" / "qdrant"
 DEFAULT_COLLECTION_NAME = "finance_chunks_bge_m3"
 DENSE_VECTOR_NAME = "dense"
 UPSERT_BATCH_SIZE = 256
+SCROLL_PAGE_SIZE = 1000
 POINT_ID_NAMESPACE = uuid.uuid5(uuid.NAMESPACE_URL, "finance-documents-rag/chunk")
 KEYWORD_PAYLOAD_FIELDS = ("doc_id", "category", "doc_type", "issuer", "product", "generation", "article")
 DATETIME_PAYLOAD_FIELDS = ("effective_from", "effective_to")
@@ -99,6 +100,21 @@ def find_unindexed_chunk_ids(client: QdrantClient, collection_name: str, chunk_i
     indexed_chunk_ids = {point.payload["chunk_id"] for point in stored_points}
 
     return [chunk_id for chunk_id in chunk_ids if chunk_id not in indexed_chunk_ids]
+
+
+def load_all_chunk_payloads(
+    client: QdrantClient, collection_name: str, page_size: int = SCROLL_PAGE_SIZE,
+) -> list[ChunkPointPayload]:
+    chunk_payloads: list[ChunkPointPayload] = []
+    next_page_offset = None
+
+    while True:
+        points, next_page_offset = client.scroll(
+            collection_name, limit=page_size, offset=next_page_offset, with_payload=True, with_vectors=False,
+        )
+        chunk_payloads.extend(ChunkPointPayload.model_validate(point.payload) for point in points)
+        if next_page_offset is None:
+            return chunk_payloads
 
 
 def search_chunks_by_dense_vector(

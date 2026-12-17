@@ -1,6 +1,7 @@
-"""Run dense retrieval for golden questions and report ranks, MRR, and Recall@5.
+"""Run dense, BM25, or hybrid retrieval for golden questions and report ranks, MRR, and Recall@5.
 
 Usage: uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
+    [--retriever {dense,bm25,hybrid}]
 """
 import argparse
 import time
@@ -19,12 +20,21 @@ from evaluation.retrieval_evaluation import (
 from evaluation.schemas import GoldenQuestion, QuestionRetrievalResult
 from index.qdrant_store import DEFAULT_COLLECTION_NAME, find_unindexed_chunk_ids
 from index.schemas import RetrievedChunk
+from retrieval.bm25_search import search_chunks_by_bm25
 from retrieval.dense_search import DEFAULT_TOP_K, get_local_qdrant_client, search_chunks_by_query
+from retrieval.hybrid_search import search_chunks_by_hybrid_query
 
 PREVIEW_HIT_COUNT = 5
 RECALL_CUTOFF = 5
 PREVIEW_TEXT_CHARS = 80
 SEPARATOR_LINE = "-" * 60
+# Every retriever accepts (query, top_k=, collection_name=) and returns ranked chunks.
+SEARCH_FUNCTION_BY_RETRIEVER_NAME: dict[str, Callable[..., list[RetrievedChunk]]] = {
+    "dense": search_chunks_by_query,
+    "bm25": search_chunks_by_bm25,
+    "hybrid": search_chunks_by_hybrid_query,
+}
+DEFAULT_RETRIEVER_NAME = "hybrid"
 
 
 def parse_evaluation_arguments() -> argparse.Namespace:
@@ -32,6 +42,9 @@ def parse_evaluation_arguments() -> argparse.Namespace:
     argument_parser.add_argument("--golden-path", type=Path, default=GOLDEN_QUESTIONS_PATH)
     argument_parser.add_argument("--collection", default=DEFAULT_COLLECTION_NAME)
     argument_parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K)
+    argument_parser.add_argument(
+        "--retriever", choices=SEARCH_FUNCTION_BY_RETRIEVER_NAME, default=DEFAULT_RETRIEVER_NAME,
+    )
 
     return argument_parser.parse_args()
 
@@ -93,7 +106,7 @@ def print_question_retrieval_result(question: GoldenQuestion, result: QuestionRe
         print(f" {gold_marker}{rank} {retrieved_chunk.score:.3f} {retrieved_chunk.payload.chunk_id} | {preview_text}")
 
 
-def print_retrieval_summary(results: list[QuestionRetrievalResult]) -> None:
+def print_retrieval_summary(results: list[QuestionRetrievalResult], retriever_name: str) -> None:
     print(SEPARATOR_LINE)
     found_count = sum(1 for result in results if result.first_rank is not None)
     first_ranks = ", ".join(f"{result.question_id}={result.first_rank}" for result in results)
@@ -101,6 +114,7 @@ def print_retrieval_summary(results: list[QuestionRetrievalResult]) -> None:
     mrr = mean(result.reciprocal_rank for result in results) if results else 0.0
     mean_recall_at_5 = mean(result.recall_at_5 for result in results) if results else 0.0
 
+    print(f"[SUMMARY] retriever: {retriever_name}")
     print(f"[SUMMARY] {found_count}/{len(results)} 문항에서 정답 검색 | first_rank: {first_ranks}")
     print(f"[SUMMARY] MRR: {mrr:.4f} | Recall@5: {mean_recall_at_5:.4f}")
 
@@ -114,7 +128,7 @@ def main() -> None:
     # Bind search options once and fetch enough hits to calculate Recall@5.
     top_k = command_line_arguments.top_k
     retrieve_pipeline = partial(
-        search_chunks_by_query,
+        SEARCH_FUNCTION_BY_RETRIEVER_NAME[command_line_arguments.retriever],
         top_k=max(top_k, RECALL_CUTOFF),
         collection_name=command_line_arguments.collection,
     )
@@ -127,7 +141,7 @@ def main() -> None:
         results.append(result)
 
     # Summarise, then release the local Qdrant lock before interpreter shutdown.
-    print_retrieval_summary(results)
+    print_retrieval_summary(results, command_line_arguments.retriever)
     get_local_qdrant_client().close()
 
 
