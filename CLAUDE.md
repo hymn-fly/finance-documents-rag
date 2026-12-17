@@ -15,12 +15,18 @@ uv run pytest tests/test_chunking.py::test_name   # single test
 uv run pytest -k judge_page               # by keyword
 
 # Pipeline (run in order)
-uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]     # → data/parsed/, data/chunks/chunks.jsonl
-uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]  # → data/index/qdrant
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]  # → data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json
-uv run python src/run_answer_question.py "<question>" [--as-of YYYY-MM-DD]   # answer one question
+uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]     # → data/parsed/, data/chunks/chunks.jsonl
+uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]  # → data/index/qdrant
+uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]  # → data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json
+uv run python backend/run_answer_question.py "<question>" [--as-of YYYY-MM-DD]   # answer one question
 
-uv run python src/graph/parse_graph.py    # render parse_graph.png
+uv run python backend/graph/parse_graph.py    # render parse_graph.png
+uv run uvicorn run_answer_api:app --app-dir backend --workers 1   # answer API on :8000 (POST /api, /api/stream)
+
+# Chat UI (frontend/, pnpm); dev server proxies /api to :8000
+cd frontend && pnpm install && pnpm dev   # :5173
+cd frontend && pnpm test                  # vitest
+cd frontend && pnpm build                 # tsc + vite build
 ```
 
 Indexing and evaluation need `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` in `.env` (BGE-M3 embeddings via Cloudflare Workers AI). The agent also needs `OPENAI_API_KEY` (without it a deterministic fake model runs). `--golden-path` defaults to `student_q.jsonl` (3 questions); pass `data/golden/seed_golden.jsonl` for the 40-question set. No linter is configured.
@@ -29,11 +35,11 @@ Indexing and evaluation need `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` in
 
 RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, XML, TXT): parse → per-page quality judgement → recovery → chunk → embed → Qdrant (local, `data/index/qdrant`, default collection `finance_chunks_bge_m3`) → retrieval evaluation against `data/golden/*.jsonl`.
 
-**Imports**: `src/` is the import root (`pythonpath = ["src"]` in pytest; scripts run as `python src/...`). Import as `from parsing.x import ...`, `from schemas import ...` — never `from src.`.
+**Imports**: `backend/` is the import root (`pythonpath = ["backend"]` in pytest; scripts run as `python backend/...`). Import as `from parsing.x import ...`, `from schemas import ...` — never `from backend.`.
 
-**Schemas**: shared models (`DocumentRecord`, `ParseResult`, `Chunk`, `DocReport`, `PageReport`, `PageVerdict`, `PageExtractor`) are in `src/schemas.py`; each package (`parsing/`, `graph/`, `index/`, `evaluation/`) has its own `schemas.py` for package-local contracts.
+**Schemas**: shared models (`DocumentRecord`, `ParseResult`, `Chunk`, `DocReport`, `PageReport`, `PageVerdict`, `PageExtractor`) are in `backend/schemas.py`; each package (`parsing/`, `graph/`, `index/`, `evaluation/`) has its own `schemas.py` for package-local contracts.
 
-**Ingestion graph** (`src/graph/parse_graph.py`, `build_document_parse_graph()`): a LangGraph run once per document. State is `DocumentParseGraphState` (TypedDict) with per-page `PageExtraction` entries merged by a reducer (`merge_page_extractions` in `graph/schemas.py`).
+**Ingestion graph** (`backend/graph/parse_graph.py`, `build_document_parse_graph()`): a LangGraph run once per document. State is `DocumentParseGraphState` (TypedDict) with per-page `PageExtraction` entries merged by a reducer (`merge_page_extractions` in `graph/schemas.py`).
 - `parse_default`: PDFs use the layout parser (PyMuPDF block bboxes/order + pdfplumber text per bbox + pdfplumber `find_tables()` converted to header:value row sentences, see `parsing/pdf_tables.py`); other formats use `run_non_pdf_parser`.
 - `judge_default`: `parsing/parse_judgement.py` assigns each page `pass` / `reparse` / `ocr` / `fail` from text-quality metrics (`parsing/text_quality.py`: whitespace/Hangul/broken-char/single-syllable ratios) and image presence. Non-PDF pages can't be recovered → `reparse`/`ocr` become `fail`.
 - `reparse_pages` (tries `PDF_PAGE_REPARSERS` in order: pdfplumber_layout → pymupdf → pypdf) and `ocr_pages` run in parallel, joined by deferred `merge_recovery_results`. Recovered text that passes judgement → `pass`, otherwise → `llm`.
@@ -41,14 +47,19 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 - `llm_fallback`: `parsing/llm_page_extraction.py` is currently a stub (returns `None`, logs `[LLM NEEDED]`).
 - `chunk` if any page passed (failed pages stay as empty text so physical page numbers are preserved), else `fail`.
 
-**Answer graph** (`src/agent/agent_graph.py`, `answer_customer_question()`): preprocess → selfquery → retrieve → grade, then calc → answer, or bump_retry → rewrite → retrieve (at most `settings.max_retries`), or abstain. State is `AgentState` in `agent/schemas.py`; `notices` and `trace` merge by reducer, so nodes return only new entries.
+**Answer graph** (`backend/agent/agent_graph.py`, `answer_customer_question()`): preprocess → selfquery → retrieve → grade, then calc → answer, or bump_retry → rewrite → retrieve (at most `settings.max_retries`), or abstain. State is `AgentState` in `agent/schemas.py`; `notices` and `trace` merge by reducer, so nodes return only new entries.
 - Personal information is masked in `answer_customer_question()` before the graph starts, because LangSmith records the graph input. Never put the raw question in the state.
 - The first search uses only the question; a retry adds an LLM rewrite (ADR-005). `retrieval/agent_retrieval.py` relaxes filters that match nothing and keeps the version in force on the reference date.
 - calc: the LLM picks a calculator from the question, then fills a JSON schema generated from that function's signature and `calculation/calc_specs.yaml`. `calculation/financial_calculators.py` does the arithmetic and rejects bad units through `validate_call`. `calculation/` must not import from `agent/`.
 - Customer-facing messages live in `agent/policy.yaml`, loaded into `AgentPolicy`.
+- `stream_customer_answer()` subscribes to LangGraph `updates` (→ `AnswerProgress` per node, with the node's `state_update` excluded from JSON), `messages` (→ `AnswerToken`, only from the `answer` node) and `values` (→ final `CustomerAnswer`, the canonical text).
+
+**Answer API** (`backend/run_answer_api.py`): `POST /api` and `POST /api/stream` (SSE: `progress` → `token`… → `answer`, or `error`). A middleware sets `X-Request-ID`; both endpoints go through `api_log.answer_logging.stream_customer_answer_with_request_log()`, which writes `request`/`step`/`answer`/`error` lines to `backend/logs/YYYY-MM-DD.jsonl` (gitignored). The request line holds the masked question only; a failed log write never stops the answer.
+
+**Frontend** (`frontend/src/`): `api/` (types mirroring the backend schemas, SSE reader, `streamCustomerAnswer`), `chat/` (turn reducer, progress, answer text with citation buttons, question form with reference date, example questions), `evidence/` (clause panel, highlighter colors), `calculation/` (calculation card), `developer/` (folded "처리 과정" panel), `styles/`. Each question is independent and kept in memory only.
 
 **Chunking** (`parsing/chunking.py`): also cleans repeated headers/footers and page-number lines (detected via consistent printed-vs-physical page offset) before splitting.
 
-**Outputs**: `run_parse_documents.py` reads `data/documents.csv` and writes parsed text plus `parse_report`/`page_report` CSVs to `data/parsed/`. `src/analysis/` holds one-off parser-comparison/stat scripts, not part of the pipeline.
+**Outputs**: `run_parse_documents.py` reads `data/documents.csv` and writes parsed text plus `parse_report`/`page_report` CSVs to `data/parsed/`. `backend/analysis/` holds one-off parser-comparison/stat scripts, not part of the pipeline.
 
 `doc/` contains the todo list, architecture review, and problem-solving history (Korean); `CHANGELOG.md` records past fixes with verification details — check it before reworking parsing/table/chunking heuristics.

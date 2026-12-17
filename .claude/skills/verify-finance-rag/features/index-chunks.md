@@ -13,8 +13,8 @@
 
 ## How to get to it (user POV)
 
-- `uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...]`
-- `uv run python src/run_index_chunks.py --delete-doc DOC_ID ...`
+- `uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...]`
+- `uv run python backend/run_index_chunks.py --delete-doc DOC_ID ...`
 
 ## Driving it with verify.sh
 
@@ -23,10 +23,10 @@ Preconditions:
 - `$S doctor <RUN_ID> --online` reports that the token was accepted.
 - The sandbox has chunks, either from a parse drive or from `$S up <RUN_ID> --with-chunks`.
 
-- **First index.** Run `$S run <RUN_ID> index -- python src/run_index_chunks.py --only fss_case_001`. The exit code is `0`, and stdout shows `[INDEX] finance_chunks_bge_m3: 20 chunks from 1 documents, 20 points total` (the count matches the chunk count from parsing).
+- **First index.** Run `$S run <RUN_ID> index -- python backend/run_index_chunks.py --only fss_case_001`. The exit code is `0`, and stdout shows `[INDEX] finance_chunks_bge_m3: 20 chunks from 1 documents, 20 points total` (the count matches the chunk count from parsing).
 - **Re-index replaces.** Run the same command again with the label `index-again`. `points total` stays the same and does not double.
-- **Excluded duplicate.** Run `$S run <RUN_ID> index-excluded -- python src/run_index_chunks.py --only law_silson_std_hwp`. stdout shows `[SKIP] no chunks to index`.
-- **Delete.** Run `$S run <RUN_ID> index-delete -- python src/run_index_chunks.py --delete-doc fss_case_001`. stdout shows `[DELETE] finance_chunks_bge_m3: fss_case_001`.
+- **Excluded duplicate.** Run `$S run <RUN_ID> index-excluded -- python backend/run_index_chunks.py --only law_silson_std_hwp`. stdout shows `[SKIP] no chunks to index`.
+- **Delete.** Run `$S run <RUN_ID> index-delete -- python backend/run_index_chunks.py --delete-doc fss_case_001`. stdout shows `[DELETE] finance_chunks_bge_m3: fss_case_001`.
 - **Second view.** Run `$S run <RUN_ID> count -- python -c "from retrieval.dense_search import get_local_qdrant_client as c; print(c().count('finance_chunks_bge_m3').count)"`. This shows the point count after each step.
 - **Proof.** The `.stdout` files from each step, plus the `count` output.
 

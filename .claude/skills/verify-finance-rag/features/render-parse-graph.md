@@ -1,6 +1,6 @@
 # Render the parse graph
 
-`src/graph/parse_graph.py` renders the ingestion LangGraph (`parse_default` → `judge_default` → recovery → `chunk`/`fail`) as a PNG, so a user can check the node wiring after changing the graph.
+`backend/graph/parse_graph.py` renders the ingestion LangGraph (`parse_default` → `judge_default` → recovery → `chunk`/`fail`) as a PNG, so a user can check the node wiring after changing the graph.
 
 ## Sub-features
 
@@ -8,7 +8,7 @@
 
 ## How to get to it (user POV)
 
-- `uv run python src/graph/parse_graph.py`
+- `uv run python backend/graph/parse_graph.py`
 
 ## Driving it with verify.sh
 
@@ -16,7 +16,7 @@ Preconditions:
 
 - The sandbox was created with `$S up <RUN_ID>`.
 
-- **Render.** Run `$S run <RUN_ID> graph -- python src/graph/parse_graph.py`. The exit code is `0`, and stdout shows `Saved graph image to $SB/parse_graph.png`.
+- **Render.** Run `$S run <RUN_ID> graph -- python backend/graph/parse_graph.py`. The exit code is `0`, and stdout shows `Saved graph image to $SB/parse_graph.png`.
 - **Proof.** Copy `$SB/parse_graph.png` to `.verify-evidence/<RUN_ID>/` and open it with the Read tool. It shows the nodes `parse_default`, `judge_default`, `reparse_pages`, `ocr_pages`, `merge_recovery_results`, `llm_fallback`, `chunk`, and `fail`.
 
 ## Gotchas

@@ -1,0 +1,42 @@
+:root {
+  /* Answers are set in a gothic (sans) face, the terms in a myeongjo (serif) face, so the two sides never blur. */
+  --font-answer: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", system-ui, sans-serif;
+  --font-terms: "Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", "Batang", "바탕", serif;
+  --font-code: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --color-ink: #1d2129;
+  --color-ink-soft: #4b5260;
+  --color-ink-muted: #7c8392;
+  --color-surface: #ffffff;
+  --color-canvas: #f4f5f7;
+  --color-line: #e2e4e9;
+  --color-accent: #1f3f74;
+  --color-accent-soft: #e8eef8;
+
+  /* The terms side looks like a printed sheet. */
+  --color-paper: #fbf8f0;
+  --color-paper-line: #e7dfcc;
+  --color-paper-ink: #2b2620;
+
+  --color-warning-surface: #fff6e5;
+  --color-warning-line: #f1d39b;
+  --color-danger-surface: #fdeeee;
+  --color-danger-line: #efc0c0;
+
+  /* Highlighter pens: [1] yellow, [2] green, [3] pink, [4] blue, [5] orange. */
+  --highlight-1: #ffe36e;
+  --highlight-2: #a8ecb9;
+  --highlight-3: #ffbcd3;
+  --highlight-4: #b4dcff;
+  --highlight-5: #ffcf9a;
+
+  --radius-small: 6px;
+  --radius-medium: 12px;
+  --shadow-sheet: 0 1px 2px rgb(30 34 40 / 6%), 0 8px 24px rgb(30 34 40 / 8%);
+}
+
+.highlight-1 { --highlight: var(--highlight-1); }
+.highlight-2 { --highlight: var(--highlight-2); }
+.highlight-3 { --highlight: var(--highlight-3); }
+.highlight-4 { --highlight: var(--highlight-4); }
+.highlight-5 { --highlight: var(--highlight-5); }

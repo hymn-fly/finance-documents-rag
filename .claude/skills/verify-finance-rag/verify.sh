@@ -3,10 +3,10 @@
 #
 #   verify.sh up     RUN_ID [--with-chunks] [--with-index]   create the sandbox
 #   verify.sh doctor RUN_ID [--online]                       read-only health check (--online: one embedding call)
-#   verify.sh run    RUN_ID LABEL -- python src/<script>.py [args...]
+#   verify.sh run    RUN_ID LABEL -- python backend/<script>.py [args...]
 #   verify.sh down   RUN_ID                                  delete the sandbox, keep evidence
 #
-# Sandbox:  ${TMPDIR:-/tmp}/finance-rag-verify/RUN_ID   (copy of src/, inputs symlinked read-only)
+# Sandbox:  ${TMPDIR:-/tmp}/finance-rag-verify/RUN_ID   (copy of backend/, inputs symlinked read-only)
 # Evidence: <repo>/.verify-evidence/RUN_ID/              (survives `down`, gitignored)
 set -euo pipefail
 
@@ -39,9 +39,9 @@ cmd_up() {
   local sandbox; sandbox="$(sandbox_dir "$run_id")"
   [[ ! -e "$sandbox" ]] || die "sandbox already exists: $sandbox (run 'down' first or pick another RUN_ID)"
 
-  # Code: a snapshot of the working tree's src/, so the run tests exactly what is on disk now.
+  # Code: a snapshot of the working tree's backend/, so the run tests exactly what is on disk now.
   mkdir -p "$sandbox/data/chunks" "$sandbox/data/parsed" "$sandbox/data/index"
-  rsync -a --exclude '__pycache__' "$REPO_ROOT/src/" "$sandbox/src/"
+  rsync -a --exclude '__pycache__' "$REPO_ROOT/backend/" "$sandbox/backend/"
 
   # Inputs: read-only symlinks into the repo. Outputs (parsed/, chunks/, index/) stay inside the sandbox.
   for input in raw bundled ocr_cache golden documents.csv; do
@@ -82,11 +82,11 @@ cmd_doctor() {
   [[ -f "$sandbox/$MARKER_FILE" ]] && ok "sandbox $sandbox (created by verify.sh)" || bad "no sandbox marker at $sandbox — run 'up'"
 
   # The sandbox must still match the code under test.
-  if [[ -d "$sandbox/src" ]]; then
-    if diff -rq -x '__pycache__' "$REPO_ROOT/src" "$sandbox/src" >/dev/null; then
-      ok "sandbox src matches repo src"
+  if [[ -d "$sandbox/backend" ]]; then
+    if diff -rq -x '__pycache__' "$REPO_ROOT/backend" "$sandbox/backend" >/dev/null; then
+      ok "sandbox backend matches repo backend"
     else
-      warn "sandbox src differs from repo src (edited since 'up'?) — recreate with down/up to test current code"
+      warn "sandbox backend differs from repo backend (edited since 'up'?) — recreate with down/up to test current code"
     fi
   fi
 
@@ -113,7 +113,7 @@ cmd_doctor() {
   if [[ "$online" == "--online" ]]; then
     local probe
     probe="$(cd "$REPO_ROOT" && uv run --quiet python -c "
-import sys; sys.path.insert(0, 'src')
+import sys; sys.path.insert(0, 'backend')
 from dotenv import load_dotenv; load_dotenv()
 from index.cloudflare_embedding import embed_query_with_cloudflare_bge_m3, load_cloudflare_credentials_from_env
 try:
@@ -134,7 +134,7 @@ except Exception as error:
 cmd_run() {
   local run_id="${1:-}"; require_run_id "$run_id"
   local label="${2:-}"; [[ -n "$label" ]] || die "LABEL is required"
-  [[ "${3:-}" == "--" ]] || die "usage: verify.sh run RUN_ID LABEL -- python src/<script>.py [args...]"
+  [[ "${3:-}" == "--" ]] || die "usage: verify.sh run RUN_ID LABEL -- python backend/<script>.py [args...]"
   shift 3
   local sandbox; sandbox="$(sandbox_dir "$run_id")"
   [[ -f "$sandbox/$MARKER_FILE" ]] || die "no sandbox for $run_id — run 'up' first"

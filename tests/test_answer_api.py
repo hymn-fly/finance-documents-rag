@@ -9,6 +9,7 @@ from qdrant_client import QdrantClient
 
 import run_answer_api
 from agent import agent_graph, nodes
+from api_log import log_writer
 from index.schemas import ChunkPointPayload, RetrievedChunk
 from retrieval import agent_retrieval
 from retrieval.schemas import QueryFilters
@@ -33,6 +34,9 @@ def answer_api_client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterat
         lambda queries, top_k, query_filters: [RetrievedChunk(score=1.0, payload=evidence)],
     )
 
+    # Keep request logs out of backend/logs.
+    monkeypatch.setattr(log_writer, "API_LOG_DIRECTORY", tmp_path / "logs")
+
     # Exercise API startup and shutdown without locking the project's index.
     monkeypatch.setattr(run_answer_api, "get_local_qdrant_client", cache(lambda: QdrantClient(path=str(tmp_path))))
     with TestClient(run_answer_api.app) as client:
@@ -53,24 +57,38 @@ def test_api_returns_answer(answer_api_client: TestClient) -> None:
     assert answer["abstained"] is False
 
 
-# 스트림이 진행 이벤트를 순서대로 보내고 마지막에 JSON 경로와 같은 답변을 보내는지 확인한다.
-def test_stream_returns_progress(answer_api_client: TestClient) -> None:
+def read_sse_frames(response_text: str) -> list[tuple[str, dict]]:
+    frames = response_text.strip().split("\n\n")
+
+    return [
+        (frame.splitlines()[0].removeprefix("event: "), json.loads(frame.splitlines()[1].removeprefix("data: ")))
+        for frame in frames
+    ]
+
+
+# 스트림이 단계 진행 → 답변 글자 → answer 노드 완료 → 최종 답변 순서로 오고, 글자를 이으면 JSON 경로의 답변과 같은지 확인한다.
+def test_stream_event_order(answer_api_client: TestClient) -> None:
     # 같은 질문의 JSON 응답을 스트림의 최종 응답과 비교한다.
     request = {"question": "만기 후 이율은?", "as_of": "2025-02-01"}
     expected_answer = answer_api_client.post("/api", json=request).json()
 
-    # SSE 프레임에서 이벤트 이름과 JSON 본문을 읽는다.
     response = answer_api_client.post("/api/stream", json=request)
-    frames = response.text.strip().split("\n\n")
-    event_names = [frame.splitlines()[0] for frame in frames]
-    event_data = [json.loads(frame.splitlines()[1].removeprefix("data: ")) for frame in frames]
+    frames = read_sse_frames(response.text)
+    event_names = [event_name for event_name, _ in frames]
+    token_count = event_names.count("token")
 
-    # 진행 순서를 확인하고 요청마다 달라지는 경과 시간은 값의 범위만 검사한다.
+    # 진행 순서를 확인한다. 서버 내부 상태(state_update)는 클라이언트에 나가지 않는다.
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
-    assert event_names == ["event: progress"] * 6 + ["event: answer"]
-    assert [data["step"] for data in event_data[:-1]] == ["preprocess", "selfquery", "retrieve", "grade", "calc", "answer"]
-    streamed_answer = event_data[-1]
+    assert event_names == ["progress"] * 5 + ["token"] * token_count + ["progress", "answer"]
+    progress_data = [data for event_name, data in frames if event_name == "progress"]
+    assert [data["step"] for data in progress_data] == ["preprocess", "selfquery", "retrieve", "grade", "calc", "answer"]
+    assert all(set(data) == {"step", "duration_ms"} for data in progress_data)
+
+    # 글자 조각을 이으면 최종 답변이고, 요청마다 달라지는 경과 시간은 값의 범위만 검사한다.
+    streamed_answer = frames[-1][1]
+    assert token_count > 1
+    assert "".join(data["text"] for event_name, data in frames if event_name == "token") == streamed_answer["answer"]
     assert streamed_answer.pop("elapsed_ms") >= 0
     expected_answer.pop("elapsed_ms")
     assert streamed_answer == expected_answer
@@ -95,8 +113,8 @@ def test_stream_ends_on_error(answer_api_client: TestClient, monkeypatch: pytest
     response = answer_api_client.post("/api/stream", json={"question": "만기 후 이율은?"})
 
     assert response.status_code == 200
-    event_name, event_data = response.text.strip().split("\n\n")[-1].splitlines()
-    assert event_name == "event: error"
-    assert json.loads(event_data.removeprefix("data: ")) == {"message": "답변 생성에 실패했습니다."}
+    event_name, event_data = read_sse_frames(response.text)[-1]
+    assert event_name == "error"
+    assert event_data == {"message": "답변 생성에 실패했습니다.", "request_id": response.headers["x-request-id"]}
     assert "event: answer" not in response.text
     assert "private backend detail" not in response.text

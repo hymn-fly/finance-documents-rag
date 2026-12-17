@@ -49,7 +49,7 @@ def test_extraction_schema_requires_all():
     assert required_keys >= calculator_spec.from_question.keys() | calculator_spec.from_document.keys()
 
 
-# null 로 온 선택 파라미터는 무시하고 문자열 숫자는 바꿔서 계산하는지 확인
+# null 로 온 선택 파라미터는 무시하고 문자열 숫자는 바꿔서 계산하며, 계산 카드 제목으로 Tool 라벨을 남기는지 확인
 def test_calculate_ignores_nulls():
     outcome = calculate(
         "prepayment_fee",
@@ -61,6 +61,7 @@ def test_calculate_ignores_nulls():
     )
 
     assert outcome.result.value == 466_666
+    assert outcome.tool_label == load_calculation_specs().calculators["prepayment_fee"].label
 
 
 # 금액이 없어도 면제 기준과 남은 개월수를 알면 면제(0원)로 판정하는지 확인(S30)

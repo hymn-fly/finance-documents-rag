@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 2026-12-17 — 채팅 UI(frontend) 추가, src → backend 이름 변경, 답변 글자 스트리밍, 요청 로그
+
+**What**
+- `src/` 를 `backend/` 로 옮겼다(`git mv`). pytest `pythonpath` 는 `["backend"]`, import 와 `PROJECT_ROOT` 는 그대로다. README, CLAUDE.md, docstring, `calc_specs.yaml` 주석, `doc/architecture_review.md`, verify-finance-rag 스킬(`SKILL.md`, `features/*.md`, `verify.sh`)의 경로를 고쳤다. CHANGELOG 의 기존 항목과 `doc/problem_solving_history.md` 같은 과거 기록은 두었다.
+- `stream_customer_answer()` 가 LangGraph `updates`·`messages`·`values` 를 함께 받는다. 노드마다 `AnswerProgress(step, duration_ms)`, answer 노드의 글자 조각만 `AnswerToken`, 마지막에 정본 `CustomerAnswer` 를 낸다. SSE 순서는 `progress` → `token` 반복 → `answer`, 실패하면 `error`(`message`, `request_id`).
+- 키 없는 가짜 모델(`DeterministicFakeChat`)이 `_stream` 으로 한 글자씩 내보내, 키 없이도 토큰 스트림을 확인할 수 있다.
+- `CalculationOutcome.tool_label`: `calc_specs.yaml` 의 계산 이름. 계산 카드 제목에 쓴다.
+- `backend/api_log/`: `request`(마스킹된 질문만), `step`(소요 시간, 검색어, 필터, 청크 ID·점수, 판정, 재시도, 계산), `answer`, `error` 이벤트를 `backend/logs/YYYY-MM-DD.jsonl` 에 한 줄씩 남긴다. 미들웨어가 호출마다 request_id 를 만들고 `X-Request-ID` 헤더로 준다. 로그 쓰기 실패는 서버 로그에만 남기고 답변은 계속한다. `/api` 도 같은 스트림 경로를 써서 단계 로그가 남는다. `backend/logs/` 는 git 에서 제외한다.
+- `frontend/`(Vite + React + TypeScript, pnpm): 답변(고딕)과 약관 원문(명조)을 나란히 두는 대조형 화면. 인용 번호와 조항을 같은 형광펜 색으로 잇고, 900px 미만에서는 원문이 아래에서 올라온다. 진행 상황, 글자 스트리밍, 기준일 선택, 계산 과정 카드, 예시 질문, 안내·상담 연결·거절 답변, 오류와 다시 시도, 접힌 '처리 과정' 개발자 패널을 표시한다. 개발 중에는 Vite 프록시로 FastAPI 에 연결한다.
+
+**Why**
+- 고객이 답변과 근거 조항을 바로 대조하고, 개발자가 한 요청의 단계·검색 결과를 request_id 하나로 추적할 수 있게 한다. 백엔드와 프론트엔드를 한 저장소에 두면서 디렉터리 이름이 역할을 말하도록 바꿨다.
+
+**Changed files**
+- `backend/`(구 `src/`), `backend/agent/{agent_graph,schemas,llm,calculation_node}.py`, `backend/api_log/{__init__,schemas,log_writer,event_builders,answer_logging}.py`, `backend/run_answer_api.py`, `tests/test_answer_api.py`, `tests/test_api_log.py`, `tests/test_calculation_parameters.py`, `frontend/**`, `pyproject.toml`, `.gitignore`, `README.md`, `CLAUDE.md`, `doc/architecture_review.md`, `.claude/skills/verify-finance-rag/**`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest`: 스트림 순서(`progress`×5 → `token`… → `progress` → `answer`, 글자를 이으면 최종 답변), 진행 이벤트에 내부 상태가 빠지는지, 로그의 request→step×6→answer 흐름, 마스킹된 질문만 남는지, 오류 로그, 로그 쓰기 실패 시 답변 유지, `tool_label`.
+- `cd frontend && pnpm test && pnpm build`: SSE 조각 결합, 스트림 순서·서버 중단·끊김 오류, 상태 전이, 인용 분리, 인용 클릭 시 같은 색 조항 표시.
+- 키와 색인이 없는 환경이라 실제 FastAPI 앱을 검색과 채팅 모델만 스크립트로 바꿔 띄우고 Vite 개발 서버와 Chromium 으로 조항형, 기준일형(2013-07-01 → 2013년 판본), 계산형(466,666원, 근거 문장 형광펜), 근거 없음(거절), 개인정보(마스킹 안내·상담 연결), 서버 중단(오류 → 재시작 → 다시 시도)을 확인했다. request_id 로 `backend/logs` 의 request→step→answer 줄을 따라갔고 원문 전화번호는 로그에 없었다.
+
 ## 2026-12-17 — 질문 답변 HTTP API
 
 **What**

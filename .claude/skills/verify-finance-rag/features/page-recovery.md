@@ -12,7 +12,7 @@ During parsing, pages judged `reparse` or `ocr` go through recovery. Reparse tri
 
 ## How to get to it (user POV)
 
-- Recovery runs inside `uv run python src/run_parse_documents.py`. It has no separate command. The results appear in `parse_report.csv` and `parse_page_report.csv`.
+- Recovery runs inside `uv run python backend/run_parse_documents.py`. It has no separate command. The results appear in `parse_report.csv` and `parse_page_report.csv`.
 
 ## Driving it with verify.sh
 
@@ -21,7 +21,7 @@ Preconditions:
 - The sandbox was created with `$S up <RUN_ID>`, and the doctor reports OK.
 - `data/raw/knia_3500_scan.pdf` and `data/ocr_cache/knia_3500_scan.json` exist.
 
-- **OCR cache.** Run `$S run <RUN_ID> recover -- python src/run_parse_documents.py --only knia_3500_scan`. stdout shows `[JUDGE] knia_3500_scan: pass` and `[OK  ] ... 9 chunks` (at the time of writing).
+- **OCR cache.** Run `$S run <RUN_ID> recover -- python backend/run_parse_documents.py --only knia_3500_scan`. stdout shows `[JUDGE] knia_3500_scan: pass` and `[OK  ] ... 9 chunks` (at the time of writing).
 - **Document report.** Run `grep '^knia_3500_scan,' $SB/data/parsed/parse_report.csv`. `ocr_page_count` is `8`, `ocr_pages` is `[1, 2, ..., 8]`, and `fail_page_count` is `0`.
 - **Page report.** Run `grep '^knia_3500_scan,' $SB/data/parsed/parse_page_report.csv | head -2`. Each row has the reason `텍스트 부족 (0자) 및 이미지 있음` (not enough text, 0 characters, and the page has an image), extractor `ocr_cache`, attempted extractors `["pymupdf_layout_pdfplumber_text", "ocr_cache"]`, and final verdict `pass`.
 - **Recovered text.** Run `head -c 300 $SB/data/parsed/knia_3500_scan_*.txt`. The Korean text matches the cache, not an empty page.
