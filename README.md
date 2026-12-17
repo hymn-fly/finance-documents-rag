@@ -28,7 +28,7 @@ finance-documents-rag/
 │   ├── graph/                    # LangGraph ingestion graph와 State 스키마
 │   ├── parsing/                  # 포맷별 파서, 품질 판정, OCR 캐시, 표 추출, 청킹
 │   ├── index/                    # BGE-M3 임베딩(Cloudflare), Qdrant 색인
-│   ├── retrieval/                # dense 검색
+│   ├── retrieval/                # dense, BM25(Kiwi), RRF 하이브리드 검색
 │   ├── evaluation/               # golden 질의 기반 검색 평가
 │   └── analysis/                 # 파서 비교·파싱 통계 분석 스크립트
 └── tests/                        # pytest
@@ -85,7 +85,7 @@ uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
 # 3) 검색 평가
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K]
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}]
 
 # 테스트
 uv run pytest
