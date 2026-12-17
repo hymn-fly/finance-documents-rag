@@ -1,5 +1,24 @@
 # CHANGELOG
 
+## 2026-12-17 — 실손 상품명을 실손의료보험으로 통일, self-query 지표 ADR 작성
+
+**What**
+- `data/documents.csv`: `sf_silson_2605`, `db_silson_2101` 의 product 를 `실손의료비보험` → `실손의료보험` 으로 바꿨다.
+- `src/agent/self_query.py`: 두 이름을 구분하던 프롬프트 규칙 6을 "실손 표현은 모두 실손의료보험" 으로 단순화했다.
+- `doc/architecture_review.md`: ADR-004(self-query 필터 지표, 문항별 추출 필터) 추가.
+
+**Why**
+- 같은 상품이 두 이름으로 저장돼 product 값 하나로 모두 고를 수 없었다(S36 정답 탈락).
+
+**Changed files**
+- `data/documents.csv`, `src/agent/self_query.py`, `doc/architecture_review.md`, `CHANGELOG.md`.
+
+**Verify**
+- 전체 재파싱 전후를 스크립트로 비교했다. 4424개 청크의 chunk_id·본문은 같고 두 문서의 product 만 바뀌었다. 두 문서(640개 청크)를 재인덱싱했고 전체 점 수는 3639 그대로다.
+- seed: hybrid MRR 0.573, Recall@5 0.775, 34/40. `--self-query` 3회 MRR 0.664 / 0.658 / 0.615, Recall@5 0.825 / 0.800 / 0.775, 38 / 37 / 35문항.
+- S36 정답은 이제 필터를 통과하지만 상위 10개에는 없다. 규칙을 넓히면서 S29 정답(product 가 빈 분쟁조정사례)이 새로 탈락한다. 자세한 내용은 ADR-004.
+- `uv run pytest` 통과.
+
 ## 2026-12-17 — payload 에 review_expiry, synthetic_degraded 추가 (self-query 3단계)
 
 **What**
