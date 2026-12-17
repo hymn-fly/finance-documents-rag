@@ -1,5 +1,22 @@
 # CHANGELOG
 
+## 2026-12-17 — 질문 답변 HTTP API
+
+**What**
+- `POST /api`는 질문과 선택 기준일을 받아 답변과 인용 근거를 JSON으로 반환한다.
+- `POST /api/stream`은 그래프 단계가 끝날 때마다 SSE `progress` 이벤트를 보낸다. 스트림은 최종 `answer` 또는 실행 실패를 알리는 `error` 이벤트로 끝난다.
+- API 서버는 로컬 Qdrant 색인을 시작할 때 열고 종료할 때 잠금을 해제한다.
+
+**Why**
+- HTTP 클라이언트에서도 CLI와 동일한 검색·답변 흐름을 사용하고 실행 중 진행 상태를 표시할 수 있게 한다.
+
+**Changed files**
+- `src/run_answer_api.py`, `src/agent/{agent_graph,schemas}.py`, `tests/test_answer_api.py`, `pyproject.toml`, `uv.lock`, `README.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest tests/test_answer_api.py tests/test_agent_graph.py`로 답변 형식, 기준일, 개인정보 마스킹, SSE 순서, 입력 검증, 오류 이벤트를 확인한다.
+- 임시 색인과 테스트용 검색 함수로 Uvicorn을 실행해 실제 HTTP 연결에서 검색 완료 전에 진행 이벤트를 받고, 서버 종료 후 색인을 다시 열 수 있음을 확인했다.
+
 ## 2026-12-17 — 검색 평가 결과와 답변을 문항별 JSON 으로 저장
 
 **What**

@@ -124,3 +124,22 @@ uv run pytest
 ```
 
 `OPENAI_API_KEY`가 없으면 가짜 모델이 동작해 그래프는 돌지만 답변은 만들지 않는다. `LANGSMITH_API_KEY`와 `LANGSMITH_TRACING=true`를 넣으면 LangSmith 프로젝트 `finance-document-rag`에 실행 기록이 남는다. rerank가 느리면 `RERANK_ENABLED=false`로 끈다.
+
+### 질문 답변 API 실행
+
+색인을 만든 뒤 프로젝트 루트에서 서버를 실행한다. 로컬 Qdrant는 한 프로세스가 색인 디렉터리를 점유하므로 서버를 워커 하나로 실행하고, 같은 색인을 사용하는 CLI 작업은 서버를 종료한 뒤 실행한다.
+
+```bash
+uv run uvicorn run_answer_api:app --app-dir src --workers 1
+```
+
+두 경로 모두 JSON 본문에 `question`과 선택적인 `as_of`(YYYY-MM-DD)를 받는다.
+
+- `POST /api`는 답변과 인용 근거, 안내, 실행 경로를 JSON으로 반환한다.
+- `POST /api/stream`은 서버 전송 이벤트(SSE)로 완료한 단계마다 `progress` 이벤트를 보내고, 마지막 `answer` 이벤트에 동일한 답변 형식을 담는다. 실행 도중 실패하면 `error` 이벤트로 종료한다.
+
+```bash
+curl -N http://127.0.0.1:8000/api/stream \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"정기예금 만기 후 이율은?","as_of":"2025-02-01"}'
+```
