@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from agent.schemas import AgentState
+from agent.schemas import AgentState, merge_notices
 from evaluation.retrieval_evaluation import PROJECT_ROOT
 from evaluation.schemas import GoldenQuestion, QuestionRetrievalResult, RetrievalEvaluationRecord
 from retrieval.schemas import QueryFilters
@@ -37,7 +37,8 @@ def build_retrieval_evaluation_record(
         question=question.question,
         expected_answer=question.answer,
         generated_answer=answer_update.get("answer"),
-        answer_notices=answer_update.get("notices", []),
+        # The graph merges notices the same way; the answer node repeats one per cited chunk.
+        answer_notices=merge_notices([], answer_update.get("notices", [])),
         evidence_grade=answer_update.get("grade"),
         gold_chunk_ids=question.gold_chunk_ids,
         retrieved_chunk_ids=[chunk.payload.chunk_id for chunk in result.retrieved_chunks],

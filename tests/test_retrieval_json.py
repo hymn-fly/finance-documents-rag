@@ -32,7 +32,7 @@ def make_result(*chunk_ids: str, first_rank: int | None) -> QuestionRetrievalRes
     )
 
 
-# 저장한 JSON 을 다시 읽으면 질문, 정답, 생성 답변과 안내, 검색 순서, 필터, 계산 파라미터가 그대로인지 확인
+# 저장한 JSON 을 다시 읽으면 질문, 정답, 생성 답변과 중복 없는 안내, 검색 순서, 필터, 계산 파라미터가 그대로인지 확인
 def test_json_round_trip(tmp_path):
     calculation = CalculationOutcome(
         tool="prepayment_fee", params={"amount": 100000000, "rounding": "원 미만 절사"},
@@ -41,7 +41,7 @@ def test_json_round_trip(tmp_path):
     record = build_retrieval_evaluation_record(
         QUESTION, make_result("kb#9", "hana#2", first_rank=2), "hybrid+selfquery", QueryFilters(issuer="하나은행"),
         {"calculation": calculation, "notices": ["요율이 없습니다"]},
-        {"grade": "sufficient", "answer": "해약금은 466,666원입니다. [2]", "notices": ["심의필 만료"]},
+        {"grade": "sufficient", "answer": "해약금은 466,666원입니다. [2]", "notices": ["심의필 만료", "심의필 만료"]},
     )
 
     output_path = tmp_path / "eval" / "retrieval.json"
