@@ -14,3 +14,11 @@ data/eval/
 
 ## verification evidence (verify-finance-rag skill)
 .verify-evidence/
+
+## backend logs
+backend/logs/
+
+## frontend build
+frontend/tsconfig.tsbuildinfo
+frontend/dist/
+frontend/node_modules/
