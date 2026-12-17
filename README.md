@@ -85,7 +85,7 @@ uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
 # 3) 검색 평가
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}]
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N]
 
 # 테스트
 uv run pytest

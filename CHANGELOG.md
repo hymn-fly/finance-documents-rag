@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## 2026-12-17 — bge-reranker-v2-m3 재정렬과 평가 비교 옵션
+
+**What**
+- `src/retrieval/rerank.py`: `BAAI/bge-reranker-v2-m3`를 sentence-transformers `CrossEncoder`로 로컬에서 실행해 (질문, 청크 본문) 쌍에 점수를 매기고 다시 정렬한다. 반환하는 청크의 `score`는 rerank 점수(0~1)다. 동점은 검색 순서를 유지한다.
+- GPU(MPS/CUDA)에서는 fp16, CPU에서는 fp32로 올린다. `max_length=1024`, `batch_size=8`.
+- 모델은 로컬 캐시에서 먼저 읽고(`local_files_only=True`), 캐시에 없을 때만 Hub에서 받는다.
+- `src/run_evaluate_retrieval.py`: `--rerank`, `--rerank-candidate-k`(기본 50) 추가. `--rerank`를 주면 질문마다 후보를 한 번만 검색하고, 같은 후보로 `<retriever>`와 `<retriever>+rerank` 결과를 함께 출력한 뒤 요약도 두 줄씩 출력한다. rerank 쪽 경과 시간은 검색 시간에 rerank 시간을 더한 값이다.
+- `evaluate_question_retrieval()`를 `score_question_retrieval()`로 바꿨다. 검색과 시간 측정은 `main()`이 하고, 이 함수는 순위와 지표만 계산한다.
+
+**Why**
+- hybrid는 정답을 상위 10개 안에 가져오지만 1위로 올리지 못하는 문항이 많았다(ADR-002, BM25 1위 정답이 hybrid에서 2~5위로 밀린 문항 5개).
+- 모델을 캐시에 받아 둔 상태에서도 `CrossEncoder()` 생성 중 Hub 메타데이터 요청(SSL read)에서 10분 넘게 멈췄다. `sample`로 메인 스레드가 `SSL_read`에서 대기하는 것을 확인했다.
+- fp32는 이 장비(16GB, 스왑 14GB 사용 중)에서 모델을 MPS에 올리지 못하고 멈췄다. fp16은 MPS 메모리 2.26GB로 동작했다.
+
+**Changed files**
+- `pyproject.toml`, `uv.lock`(`sentence-transformers`, `torch`, `transformers`), `src/retrieval/rerank.py`, `src/run_evaluate_retrieval.py`, `tests/test_rerank.py`, `README.md`, `CLAUDE.md`, `CHANGELOG.md`.
+
+**Verify**
+- `sort_chunks_by_rerank_scores()`의 정렬, 점수 교체, top_k 자르기, 동점 순서를 검증했다. `uv run pytest` 156개 통과.
+- 가장 긴 청크 50개와 질문을 합친 토큰 수는 최대 807개라 `max_length=1024`에서 잘리지 않는다.
+- `seed_golden.jsonl`(40문항), `--retriever hybrid --rerank` 결과. hybrid 행은 ADR-002 수치와 같다.
+
+| run | 정답 검색 | MRR | Recall@5 | 경과 중앙값 |
+|---|---:|---:|---:|---:|
+| hybrid | 34/40 | 0.5683 | 0.7500 | 0.46초 |
+| hybrid+rerank | 37/40 | 0.6309 | 0.7750 | 16.3초 |
+
+- 1위로 오른 문항: S01·S02·S05·S06·S22·S25. 상위 10개 밖에서 들어온 문항: S13(7위), S17(8위), S40(5위).
+- 내려간 문항: S16·S31(1→5위), S33(3→5위), S20(3→4위), S30(6→10위).
+- 경과 시간은 스왑이 거의 찬 상태에서 잰 값이라 지연 시간 비교에는 쓰지 않는다. 같은 장비에서 별도 프로세스로 가장 긴 청크 50개를 재정렬하면 20초가 걸렸다.
+
 ## 2026-12-17 — Kiwi BM25 검색과 RRF 하이브리드 검색
 
 **What**
