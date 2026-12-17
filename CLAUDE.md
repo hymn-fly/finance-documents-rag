@@ -17,12 +17,13 @@ uv run pytest -k judge_page               # by keyword
 # Pipeline (run in order)
 uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]     # → data/parsed/, data/chunks/chunks.jsonl
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]  # → data/index/qdrant
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N]
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...]
+uv run python src/run_answer_question.py "<question>" [--as-of YYYY-MM-DD]   # answer one question
 
 uv run python src/graph/parse_graph.py    # render parse_graph.png
 ```
 
-Indexing and evaluation need `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` in `.env` (BGE-M3 embeddings via Cloudflare Workers AI). No linter is configured.
+Indexing and evaluation need `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` in `.env` (BGE-M3 embeddings via Cloudflare Workers AI). The agent also needs `OPENAI_API_KEY` (without it a deterministic fake model runs). `--golden-path` defaults to `student_q.jsonl` (3 questions); pass `data/golden/seed_golden.jsonl` for the 40-question set. No linter is configured.
 
 ## Architecture
 
@@ -39,6 +40,12 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 - `ocr_pages` does not run OCR; it reads `data/ocr_cache/{doc_id}.json`, valid only if its `source_sha256` matches the source file.
 - `llm_fallback`: `parsing/llm_page_extraction.py` is currently a stub (returns `None`, logs `[LLM NEEDED]`).
 - `chunk` if any page passed (failed pages stay as empty text so physical page numbers are preserved), else `fail`.
+
+**Answer graph** (`src/agent/agent_graph.py`, `answer_customer_question()`): preprocess → selfquery → retrieve → grade, then calc → answer, or bump_retry → rewrite → retrieve (at most `settings.max_retries`), or abstain. State is `AgentState` in `agent/schemas.py`; `notices` and `trace` merge by reducer, so nodes return only new entries.
+- Personal information is masked in `answer_customer_question()` before the graph starts, because LangSmith records the graph input. Never put the raw question in the state.
+- The first search uses only the question; a retry adds an LLM rewrite (ADR-005). `retrieval/agent_retrieval.py` relaxes filters that match nothing and keeps the version in force on the reference date.
+- calc: the LLM picks a calculator from the question, then fills a JSON schema generated from that function's signature and `calculation/calc_specs.yaml`. `calculation/financial_calculators.py` does the arithmetic and rejects bad units through `validate_call`. `calculation/` must not import from `agent/`.
+- Customer-facing messages live in `agent/policy.yaml`, loaded into `AgentPolicy`.
 
 **Chunking** (`parsing/chunking.py`): also cleans repeated headers/footers and page-number lines (detected via consistent printed-vs-physical page offset) before splitting.
 

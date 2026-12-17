@@ -1,5 +1,14 @@
 # 질의응답 에이전트 그래프 (retrieve → answer)
 
+> **상태(2026-12-17): 구현 완료.** 아래는 처음 계획이다. 구현하면서 바뀐 점은 다음과 같다.
+> - 그래프: preprocess → selfquery → retrieve → grade → (calc → answer | bump_retry → rewrite → retrieve | abstain). 이중 질의 검색이 원 질문보다 낫지 않아 재작성은 재시도 때만 한다(ADR-005).
+> - 개인정보는 preprocess 노드가 아니라 그래프에 넣기 전에 가린다. 노드에서 가리면 그래프 입력에 남은 원 질문이 LangSmith로 전송된다.
+> - calc: 추출을 두 단계로 나눴다. 질문만 보고 Tool 을 고른 뒤, 그 함수의 시그니처로 만든 스키마를 채운다. 자유 형식 dict 로 받으면 모델이 파라미터를 빠뜨렸다.
+> - 계산 함수는 법령 상수를 썼는지만 표시하고(`uses_law_constants`), 안내 문구는 calc 노드가 붙인다.
+> - 근거는 청크 전문을 쓰고(레퍼런스는 6개, 900자), 머리줄에 발행사와 시행일을 넣는다.
+> - 만료·합성본 안내는 답변이 인용한 문서만 보고 붙인다.
+> - 남은 일: LangSmith 트레이스 확인(`LANGSMITH_API_KEY` 필요), 재시도 때 필터 완화.
+
 ## Context
 지금은 parse → index → retrieval 평가까지만 있다. 고객 질문을 받아 검색하고, 근거를 판정하고, 계산한 뒤 답변이나 거절까지 내는 LangGraph 에이전트를 만든다. 사용자가 붙여넣은 레퍼런스(graph / nodes / policy.yaml / settings / llm / selfquery / filters / metadata / calc_node)를 레포 컨벤션(AGENTS.md: 서술적 이름, 블록 사이 빈 줄, 단일 책임, 명명된 스키마)에 맞춰 옮긴다. 로직과 프롬프트는 레퍼런스를 그대로 유지하고, 형태만 레포 방식으로 바꾼다.
 

@@ -2,17 +2,21 @@
 
 With --rerank, the same candidates are also reranked by bge-reranker-v2-m3 and both runs are reported side by side.
 With --self-query, filters extracted from each question by the self-query model narrow the retrieval.
+With --query-mode, search with the question, its LLM rewrite, or both fused; several modes are compared in one
+process, so they share the same filters and the same rewrite of each question.
 
 Usage: uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k N]
     [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query]
+    [--query-mode {original,rewritten,both} ...]
 """
 import argparse
 import time
+from collections import defaultdict
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from statistics import mean
 
+from agent.query_rewriting import rewrite_question_for_search
 from agent.self_query import extract_query_filters_from_question, load_filter_value_vocabulary
 from evaluation.retrieval_evaluation import (
     GOLDEN_QUESTIONS_PATH,
@@ -24,6 +28,7 @@ from evaluation.retrieval_evaluation import (
 from evaluation.schemas import GoldenQuestion, QuestionRetrievalResult
 from index.qdrant_store import DEFAULT_COLLECTION_NAME, find_unindexed_chunk_ids
 from index.schemas import RetrievedChunk
+from retrieval.agent_retrieval import search_chunks_by_multiple_queries
 from retrieval.bm25_search import search_chunks_by_bm25
 from retrieval.dense_search import DEFAULT_TOP_K, get_local_qdrant_client, search_chunks_by_query
 from retrieval.hybrid_search import search_chunks_by_hybrid_query
@@ -40,6 +45,8 @@ SEARCH_FUNCTION_BY_RETRIEVER_NAME: dict[str, Callable[..., list[RetrievedChunk]]
     "hybrid": search_chunks_by_hybrid_query,
 }
 DEFAULT_RETRIEVER_NAME = "hybrid"
+ORIGINAL_QUERY_MODE = "original"
+QUERY_MODES = (ORIGINAL_QUERY_MODE, "rewritten", "both")
 
 
 def parse_evaluation_arguments() -> argparse.Namespace:
@@ -53,8 +60,31 @@ def parse_evaluation_arguments() -> argparse.Namespace:
     argument_parser.add_argument("--rerank", action="store_true", help="also rerank the candidates and compare")
     argument_parser.add_argument("--rerank-candidate-k", type=int, default=DEFAULT_RERANK_CANDIDATE_K)
     argument_parser.add_argument("--self-query", action="store_true", help="filter retrieval by self-query filters")
+    argument_parser.add_argument(
+        "--query-mode", nargs="+", choices=QUERY_MODES, default=[ORIGINAL_QUERY_MODE],
+        help="search with the question, its LLM rewrite, or both fused by RRF",
+    )
 
     return argument_parser.parse_args()
+
+
+def build_queries_by_mode(question: str, query_modes: list[str]) -> dict[str, list[str]]:
+    """Queries to search per mode; the question is rewritten once and only when a mode needs it."""
+    if query_modes == [ORIGINAL_QUERY_MODE]:
+        return {ORIGINAL_QUERY_MODE: [question]}
+
+    rewritten_query = rewrite_question_for_search(question)
+    queries_by_mode = {
+        ORIGINAL_QUERY_MODE: [question], "rewritten": [rewritten_query], "both": [rewritten_query, question],
+    }
+
+    return {query_mode: queries_by_mode[query_mode] for query_mode in query_modes}
+
+
+def build_run_name(retriever_name: str, *, uses_self_query: bool, query_mode: str) -> str:
+    run_name = retriever_name + ("+selfquery" if uses_self_query else "")
+
+    return run_name if query_mode == ORIGINAL_QUERY_MODE else f"{run_name}+{query_mode}"
 
 
 def raise_if_gold_chunks_are_not_indexed(questions: list[GoldenQuestion], collection_name: str) -> None:
@@ -140,18 +170,15 @@ def main() -> None:
     top_k = command_line_arguments.top_k
     output_k = max(top_k, RECALL_CUTOFF)
     candidate_k = max(output_k, command_line_arguments.rerank_candidate_k) if command_line_arguments.rerank else output_k
-    retrieve_pipeline = partial(
-        SEARCH_FUNCTION_BY_RETRIEVER_NAME[command_line_arguments.retriever],
-        top_k=candidate_k,
-        collection_name=command_line_arguments.collection,
-    )
-    retriever_name = command_line_arguments.retriever + ("+selfquery" if command_line_arguments.self_query else "")
-    reranked_run_name = f"{retriever_name}+rerank"
+    run_name_by_query_mode = {
+        query_mode: build_run_name(
+            command_line_arguments.retriever, uses_self_query=command_line_arguments.self_query, query_mode=query_mode,
+        )
+        for query_mode in command_line_arguments.query_mode
+    }
 
-    # Retrieve each question once (after self-query when on); with --rerank, rerank the same candidates too.
-    results_by_run_name: dict[str, list[QuestionRetrievalResult]] = {retriever_name: []}
-    if command_line_arguments.rerank:
-        results_by_run_name[reranked_run_name] = []
+    # Retrieve per query mode (after self-query when on); with --rerank, rerank the same candidates too.
+    results_by_run_name: dict[str, list[QuestionRetrievalResult]] = defaultdict(list)
     for question in questions:
         print_question_header(question)
         query_filters = None
@@ -161,22 +188,35 @@ def main() -> None:
             )
             print(f"필터: {query_filters.model_dump(exclude_none=True)}")
 
-        retrieval_start_time = time.perf_counter()
-        candidate_chunks = retrieve_pipeline(question.question, query_filters=query_filters)
-        retrieval_ms = measure_elapsed_ms(retrieval_start_time)
+        queries_by_mode = build_queries_by_mode(question.question, command_line_arguments.query_mode)
+        for query_mode, queries in queries_by_mode.items():
+            run_name = run_name_by_query_mode[query_mode]
+            if query_mode != ORIGINAL_QUERY_MODE:
+                print(f"질의({query_mode}): {' | '.join(queries)}")
 
-        result = score_question_retrieval(question, candidate_chunks, top_k, retrieval_ms)
-        print_question_retrieval_result(result, top_k, retriever_name)
-        results_by_run_name[retriever_name].append(result)
+            retrieval_start_time = time.perf_counter()
+            candidate_chunks = search_chunks_by_multiple_queries(
+                queries,
+                top_k=candidate_k,
+                collection_name=command_line_arguments.collection,
+                query_filters=query_filters,
+                search_function=SEARCH_FUNCTION_BY_RETRIEVER_NAME[command_line_arguments.retriever],
+            )
+            retrieval_ms = measure_elapsed_ms(retrieval_start_time)
 
-        if command_line_arguments.rerank:
-            rerank_start_time = time.perf_counter()
-            reranked_chunks = rerank_chunks_by_bge_reranker(question.question, candidate_chunks, output_k)
-            reranked_ms = retrieval_ms + measure_elapsed_ms(rerank_start_time)
+            result = score_question_retrieval(question, candidate_chunks, top_k, retrieval_ms)
+            print_question_retrieval_result(result, top_k, run_name)
+            results_by_run_name[run_name].append(result)
 
-            reranked_result = score_question_retrieval(question, reranked_chunks, top_k, reranked_ms)
-            print_question_retrieval_result(reranked_result, top_k, reranked_run_name)
-            results_by_run_name[reranked_run_name].append(reranked_result)
+            if command_line_arguments.rerank:
+                rerank_start_time = time.perf_counter()
+                reranked_chunks = rerank_chunks_by_bge_reranker(question.question, candidate_chunks, output_k)
+                reranked_ms = retrieval_ms + measure_elapsed_ms(rerank_start_time)
+
+                reranked_run_name = f"{run_name}+rerank"
+                reranked_result = score_question_retrieval(question, reranked_chunks, top_k, reranked_ms)
+                print_question_retrieval_result(reranked_result, top_k, reranked_run_name)
+                results_by_run_name[reranked_run_name].append(reranked_result)
 
     # Summarise each run, then release the local Qdrant lock before interpreter shutdown.
     print(SEPARATOR_LINE)

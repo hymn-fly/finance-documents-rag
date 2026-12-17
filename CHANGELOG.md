@@ -1,5 +1,43 @@
 # CHANGELOG
 
+## 2026-12-17 — 질의응답 에이전트 그래프와 CLI
+
+**What**
+- `src/run_answer_question.py "<질문>" [--as-of YYYY-MM-DD]`: 답변, 인용 근거, 안내, 상담 연결, 필터, 계산, 경로, 경과 시간을 출력한다.
+- `src/agent/agent_graph.py`, `nodes.py`: preprocess → selfquery → retrieve → grade → (calc → answer | bump_retry → rewrite → retrieve | abstain). 재시도는 `settings.max_retries`(2)까지다.
+- `src/calculation/financial_calculators.py`, `law_constants.py`: 계산 함수 10개. `validate_call` 로 인자를 검사해 단위가 틀린 값(적용률 80)과 허용값 밖의 값(`month_rule="경과월수 ÷ 계약월수"`)을 거부한다.
+- 계산 파라미터 추출을 두 단계로 바꿨다. `choose_calculation_tool()` 이 질문만 보고 Tool 을 고르고, `extract_calculation_parameters_with_llm()` 이 함수 시그니처와 `calc_specs.yaml` 설명으로 만든 스키마를 채운다. 모든 키가 필수이고 못 찾은 값은 null 이다. 모델이 적던 `missing` 은 없애고 코드가 계산한다.
+- `calc_specs.yaml`: `from_question`(질문이 주는 값의 설명), `required_unless`(면제 판정처럼 필수값 없이 판정할 수 있는 조건), `published_as_range` 추가. 단위와 허용값을 설명에 넣었다.
+- `src/retrieval/agent_retrieval.py`: 여러 검색어의 RRF 결합, 0건일 때 필터 완화(기준일은 유지), 기준일에 유효한 최신 판 선택. `query_expansion.py`: LLM 키가 없을 때 쓰는 별칭 확장.
+- `src/agent/policy.yaml`·`policy.py`(안내 문구와 검색 개수), `personal_information.py`(개인정보 마스킹), `evidence_context.py`(근거 번호와 발행사·시행일 머리줄), `langsmith_tracing.py`, `query_rewriting.py`.
+- `run_evaluate_retrieval.py`: `--query-mode {original,rewritten,both} ...`. 여러 방식을 주면 같은 필터와 같은 재작성으로 비교한다.
+
+**Why**
+- 검색, 필터, 파라미터 추출 부품은 있었지만 묶는 그래프와 계산 함수가 없어 질문에 답할 수 없었다.
+- 추출 프롬프트에 설명만 더했을 때는 실행마다 다른 파라미터가 빠졌다(S30 면제 기준, S31 적용률, S32 잔여일수). 자유 형식 dict 는 빠진 키를 알려 주지 않기 때문이다.
+- Tool 을 근거와 함께 고르게 하면 문서의 계산 예시에 끌려 값만 묻는 질문(S25)도 계산했다. 그래서 질문만 보고 고른다.
+
+**레퍼런스와 다른 점**
+- 첫 검색은 재작성 없이 원 질문만 쓴다(ADR-005).
+- 개인정보는 그래프에 넣기 전에 가린다. 마스킹 정규식에 숫자 경계를 넣어 16자리 카드번호가 주민등록번호로 일부만 가려지지 않게 했다.
+- 값이 없으면 0원이 나오던 경우는 계산하지 않는다(연체이자에 지체이자와 연체 개월수가 모두 없을 때, 비급여 입원 보상비율과 통원 공제금액이 없을 때).
+- 판정 프롬프트에 "계산 질문은 산식·요율이 있으면 충분", 답변 프롬프트에 "빈칸 항목은 값이 없다고 답하고 예시값을 실제 조건으로 말하지 않기"와 "결론 먼저"를 더했다.
+- 쓰는 곳이 없는 정책 항목(`mask_before_retrieval`, `personal_data`, `cannot_execute`)은 옮기지 않았다.
+
+**Changed files**
+- `src/run_answer_question.py`, `src/run_evaluate_retrieval.py`, `src/settings.py`, `src/agent/*`(`llm.py`, `self_query.py` 제외), `src/calculation/{financial_calculators,law_constants,schemas}.py`, `src/calculation/calc_specs.yaml`, `src/retrieval/{agent_retrieval,query_expansion,schemas}.py`, `tests/test_{agent_graph,agent_retrieval,calculation_parameters,financial_calculators,personal_information}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `doc/{agent_graph_plan,architecture_review}.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest` 201개 통과, 11개 건너뜀(워크트리에 `data/raw` 원본 PDF 가 없다).
+- 질의 방식과 rerank 비교는 ADR-005 에 있다. seed 40문항에서 이중 질의의 MRR 차이는 −0.016~+0.017 로 반복 실행의 흔들림(0.018) 안이고, rerank 는 0.643 → 0.769 다.
+- 실 LLM(`gpt-5.4-mini`/`nano`, rerank 켬): S01·S03·S15·S18·S25 는 1회, S28·S30·S32·S33·S34·S39 는 2회 돌려 답이 모두 정답과 맞았다. S18 은 만료 안내가 붙고, 문서와 무관한 질문은 거절했다. `--as-of 2020-10-22` 는 2013 판(3영업일)으로 답했다.
+- **남은 문제(고치지 않음)**
+  - S40: 두 번 모두 예시 계산의 1.5% 를 실제 수수료율로 답했다. 정답은 "빈칸이라 값이 없다"이다.
+  - S31: 두 번 중 한 번은 적용률 60% 를 뽑지 못해 계산하지 않았다. 다른 한 번은 0.875% 로 맞았지만 설명에서 70% 구간을 잘못 언급했다.
+  - S39: 답은 맞지만 두 번 중 한 번은 산출방법서 안내가 붙지 않았다.
+  - S34: 근거가 충분한데도 매번 insufficient 로 판정돼 두 번 재검색한다(28~29초).
+- LangSmith 전송은 키가 없어 확인하지 못했다.
+
 ## 2026-12-17 — 실손 상품명을 실손의료보험으로 통일, self-query 지표 ADR 작성
 
 **What**

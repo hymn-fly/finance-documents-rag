@@ -1,6 +1,6 @@
 # finance-documents-rag
 
-금융 약관·상품설명서·법령 등 이질적인 문서(PDF, HWP/HWPX, HTML, XML, TXT)를 파싱·품질 판정·복구·청킹한 뒤, BGE-M3 임베딩으로 Qdrant에 색인하고 검색 성능을 평가하는 RAG 파이프라인.
+금융 약관·상품설명서·법령 등 이질적인 문서(PDF, HWP/HWPX, HTML, XML, TXT)를 파싱·품질 판정·복구·청킹한 뒤, BGE-M3 임베딩으로 Qdrant에 색인하고, 검색 성능을 평가하고, 근거를 인용해 질문에 답하는 RAG 파이프라인.
 
 ## 폴더 구조
 
@@ -25,10 +25,15 @@ finance-documents-rag/
 │   ├── run_parse_documents.py    # 1) 파싱·청킹 실행
 │   ├── run_index_chunks.py       # 2) 임베딩·Qdrant 색인
 │   ├── run_evaluate_retrieval.py # 3) 검색 평가
+│   ├── run_evaluate_self_query.py # 질문에서 뽑은 필터 평가
+│   ├── run_answer_question.py    # 4) 질문에 답하기
+│   ├── settings.py               # .env 설정(LLM, 재시도 상한, rerank)
 │   ├── graph/                    # LangGraph ingestion graph와 State 스키마
 │   ├── parsing/                  # 포맷별 파서, 품질 판정, OCR 캐시, 표 추출, 청킹
 │   ├── index/                    # BGE-M3 임베딩(Cloudflare), Qdrant 색인
-│   ├── retrieval/                # dense, BM25(Kiwi), RRF 하이브리드 검색
+│   ├── retrieval/                # dense, BM25(Kiwi), RRF 하이브리드 검색, 필터, rerank
+│   ├── agent/                    # 질의응답 LangGraph, 프롬프트, 정책 문구(policy.yaml)
+│   ├── calculation/              # 이자·수수료·보험금 계산 함수와 명세(calc_specs.yaml)
 │   ├── evaluation/               # golden 질의 기반 검색 평가
 │   └── analysis/                 # 파서 비교·파싱 통계 분석 스크립트
 └── tests/                        # pytest
@@ -72,11 +77,34 @@ flowchart TD
 
 그래프 이미지 생성: `uv run python src/graph/parse_graph.py` → `parse_graph.png`
 
+## 질의응답 Graph
+
+`src/agent/agent_graph.py`의 `answer_customer_question()`이 질문 한 건을 처리한다. 개인정보는 그래프에 넣기 전에 가린다.
+
+```mermaid
+flowchart TD
+    START([START]) --> preprocess
+    preprocess["preprocess<br/>초기 상태, 마스킹 안내"] --> selfquery
+    selfquery["selfquery<br/>질문에서 검색 필터 추출"] --> retrieve
+    retrieve["retrieve<br/>hybrid 검색, 필터 완화, 판본 선택, rerank"] --> grade
+    grade["grade<br/>근거가 충분한지 판정"]
+
+    grade -- "sufficient, 또는 재시도 상한 도달" --> calc
+    grade -- "insufficient" --> bump_retry
+    grade -- "none" --> abstain
+
+    bump_retry["bump_retry"] --> rewrite
+    rewrite["rewrite<br/>검색어 재작성"] --> retrieve
+    calc["calc<br/>LLM이 값을 뽑고 순수 함수가 계산"] --> answer
+    answer["answer<br/>근거 번호를 인용한 답변"] --> END([END])
+    abstain["abstain<br/>거절"] --> END
+```
+
 ## 실행
 
 ```bash
 uv sync
-cp .env.example .env   # Cloudflare 계정/토큰 입력
+cp .env.example .env   # Cloudflare 계정/토큰, OpenAI 키, (선택) LangSmith 키 입력
 
 # 1) 파싱·청킹 → data/parsed/, data/chunks/chunks.jsonl
 uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
@@ -85,8 +113,13 @@ uv run python src/run_parse_documents.py [--only DOC_ID ...] [--output PATH]
 uv run python src/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]
 
 # 3) 검색 평가
-uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N]
+uv run python src/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...]
+
+# 4) 질문에 답하기 (--as-of: 이 날짜에 유효한 문서로 답한다)
+uv run python src/run_answer_question.py "하나은행 3년 만기 주담대를 2년 후 1억원 상환하면 중도상환해약금은?(요율 1.4%)" [--as-of YYYY-MM-DD]
 
 # 테스트
 uv run pytest
 ```
+
+`OPENAI_API_KEY`가 없으면 가짜 모델이 동작해 그래프는 돌지만 답변은 만들지 않는다. `LANGSMITH_API_KEY`와 `LANGSMITH_TRACING=true`를 넣으면 LangSmith 프로젝트 `finance-document-rag`에 실행 기록이 남는다. rerank가 느리면 `RERANK_ENABLED=false`로 끈다.
