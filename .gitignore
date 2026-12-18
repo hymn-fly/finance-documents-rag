@@ -11,6 +11,7 @@ data/raw/
 data/ocr_cache/
 data/index/
 data/eval/
+doc/presentation/*
 
 ## verification evidence (verify-finance-rag skill)
 .verify-evidence/
