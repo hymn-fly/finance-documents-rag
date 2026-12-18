@@ -70,3 +70,36 @@ class CloudflareEmbeddingResponse(BaseModel):
     success: bool
     result: CloudflareEmbeddingResult | None = None
     errors: list[CloudflareApiMessage] = []
+
+
+class CloudflareEmbeddingRequest(BaseModel):
+    text: list[str]
+
+
+class CloudflareRerankContext(BaseModel):
+    text: str
+
+
+class CloudflareRerankRequest(BaseModel):
+    query: str
+    contexts: list[CloudflareRerankContext]
+    top_k: int
+
+
+class CloudflareRerankScore(BaseModel):
+    """Score of one context; id is its index in the request."""
+
+    id: int
+    score: float
+
+
+class CloudflareRerankResult(BaseModel):
+    response: list[CloudflareRerankScore]
+
+
+class CloudflareRerankResponse(BaseModel):
+    """Envelope returned by the Workers AI REST endpoint for a reranker model."""
+
+    success: bool
+    result: CloudflareRerankResult | None = None
+    errors: list[CloudflareApiMessage] = []

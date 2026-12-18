@@ -1,7 +1,7 @@
 """Draw 3 images (whitespace / hangul / broken-char ratio). Each image has one histogram
 per PDF parser, showing how the ratio is distributed across documents.
 
-Usage: PYTHONPATH=backend uv run python backend/analysis/plot_pdf_parse_histograms.py   (needs parsed_detail_pdf.csv; page-level data)
+Usage: uv run python backend/analysis/plot_pdf_parse_histograms.py   (needs parsed_detail_pdf.csv; page-level data)
 Output: data/parsed/plots/hist_<metric>.png
 """
 import matplotlib

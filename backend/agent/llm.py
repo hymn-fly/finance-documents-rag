@@ -6,11 +6,12 @@ deterministic fake model so tests and CI can run the graph without a key.
 """
 
 import json
+from collections.abc import Iterator
 from typing import Any, Literal
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.runnables import RunnableLambda
 
 from settings import get_settings
@@ -45,6 +46,15 @@ class DeterministicFakeChat(BaseChatModel):
         response_text = FAKE_RESPONSE_BY_ROLE.get(self.role, FAKE_RESPONSE_BY_ROLE["answer"])
 
         return ChatResult(generations=[ChatGeneration(message=AIMessage(content=response_text))])
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs) -> Iterator[ChatGenerationChunk]:
+        """One chunk per character, so a keyless run streams the answer the way a real model does."""
+        response_text = FAKE_RESPONSE_BY_ROLE.get(self.role, FAKE_RESPONSE_BY_ROLE["answer"])
+        for character in response_text:
+            chunk = ChatGenerationChunk(message=AIMessageChunk(content=character))
+            if run_manager:
+                run_manager.on_llm_new_token(character, chunk=chunk)
+            yield chunk
 
     def with_structured_output(self, schema, **kwargs):  # type: ignore[override]
         """Mimic structured output: return the schema filled from the role's fake JSON or defaults."""

@@ -1,5 +1,62 @@
 # CHANGELOG
 
+## 2026-12-17 — Cloudflare reranker 선택 추가
+
+**What**
+- `RERANK_PROVIDER=cloudflare`(`.env`)이면 에이전트가 Cloudflare Workers AI의 `@cf/baai/bge-reranker-base`로 재정렬한다. 기본값 `local`은 기존 `bge-reranker-v2-m3` 로컬 실행 그대로다.
+- 평가 CLI에 `--rerank-provider {local,cloudflare} ...`를 추가했다. 여러 개를 주면 같은 후보로 각각 실행해 `+rerank`, `+rerank-cloudflare`로 나란히 출력한다.
+- 임베딩에 있던 Cloudflare 자격 증명·URL·재시도 코드를 `index/cloudflare_client.py`로 옮겨 임베딩과 rerank가 함께 쓴다. 재시도 로그 머리말은 `[EMBED RETRY]`에서 `[CLOUDFLARE RETRY]`로 바뀌었다.
+
+**Why**
+- 로컬 모델을 띄우지 않고도 rerank를 쓸 수 있게 한다.
+- 응답의 정렬 보장과 `top_k` 기본값이 문서에 없어, 후보 수만큼 `top_k`를 보내고 `id`로 점수를 맞춘다. 빠진 `id`가 있으면 오류를 낸다.
+
+**Changed files**
+- `backend/index/{cloudflare_client,cloudflare_embedding,schemas}.py`, `backend/retrieval/{cloudflare_rerank,rerank,dense_search,schemas}.py`, `backend/settings.py`, `backend/agent/{nodes.py,policy.yaml}`, `backend/run_{evaluate_retrieval,index_chunks}.py`, `tests/test_{rerank,agent_graph,answer_api,api_log}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `.claude/skills/verify-finance-rag/features/evaluate-retrieval.md`, `doc/architecture_review.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest`: 229개 통과.
+- `RERANK_PROVIDER=cloudflare`로 `run_answer_question.py`의 중도상환해약금 질문을 실행했다(색인은 복사본 사용). 후보 10개 rerank 호출이 0.41초 걸렸고 점수는 0.02~0.99였다. 답변은 466,666원이다.
+- `seed_golden.jsonl` 40문항, `--self-query --rerank --rerank-provider local cloudflare --rerank-candidate-k 10`(같은 후보, 1회): MRR은 rerank 없음 0.662, 로컬 0.783, Cloudflare 0.724. Recall@5는 0.813, 0.863, 0.825. 검색 + rerank 중앙값은 로컬 3.8초, Cloudflare 0.8초. 찾은 문항은 모두 37개. 자세한 결과와 기본값 결정은 ADR-006에 있다.
+- 긴 청크가 모델 입력 한도에서 잘리는지는 확인하지 않았다.
+
+## 2026-12-17 — frontend 설치·빌드 실패 수정
+
+**What**
+- `frontend/pnpm-lock.yaml` 을 다시 생성했다. `rolldown`·`magic-string` 1.5.1 → 1.5.0, `@oxc-project/types` 0.163.0 → 0.162.0. `package.json` 은 그대로다.
+- `exampleQuestions.ts` 를 `exampleQuestionList.ts` 로 바꾸고 import 두 곳을 고쳤다.
+
+**Why**
+- 배포된 지 24시간이 안 된 버전이 lockfile 에 있어 pnpm 의 `minimumReleaseAge` 정책이 설치를 거부했다.
+- `ExampleQuestions.tsx` 와 `exampleQuestions.ts` 는 대소문자와 확장자만 달라, 대소문자를 구분하지 않는 macOS 에서 `App.tsx` 가 컴포넌트 대신 데이터 파일을 불러왔다.
+
+**Changed files**
+- `frontend/pnpm-lock.yaml`, `frontend/src/chat/exampleQuestionList.ts`(구 `exampleQuestions.ts`), `frontend/src/chat/ExampleQuestions.tsx`, `frontend/src/App.test.tsx`, `CHANGELOG.md`.
+
+**Verify**
+- macOS 에서 `cd frontend && pnpm install --frozen-lockfile && pnpm test && pnpm build`: 설치 성공, 테스트 9개 통과, 빌드 성공.
+
+## 2026-12-17 — 채팅 UI(frontend) 추가, src → backend 이름 변경, 답변 글자 스트리밍, 요청 로그
+
+**What**
+- `src/` 를 `backend/` 로 옮겼다(`git mv`). pytest `pythonpath` 는 `["backend"]`, import 와 `PROJECT_ROOT` 는 그대로다. README, CLAUDE.md, docstring, `calc_specs.yaml` 주석, `doc/architecture_review.md`, verify-finance-rag 스킬(`SKILL.md`, `features/*.md`, `verify.sh`)의 경로를 고쳤다. CHANGELOG 의 기존 항목과 `doc/problem_solving_history.md` 같은 과거 기록은 두었다.
+- `stream_customer_answer()` 가 LangGraph `updates`·`messages`·`values` 를 함께 받는다. 노드마다 `AnswerProgress(step, duration_ms)`, answer 노드의 글자 조각만 `AnswerToken`, 마지막에 정본 `CustomerAnswer` 를 낸다. SSE 순서는 `progress` → `token` 반복 → `answer`, 실패하면 `error`(`message`, `request_id`).
+- 키 없는 가짜 모델(`DeterministicFakeChat`)이 `_stream` 으로 한 글자씩 내보내, 키 없이도 토큰 스트림을 확인할 수 있다.
+- `CalculationOutcome.tool_label`: `calc_specs.yaml` 의 계산 이름. 계산 카드 제목에 쓴다.
+- `backend/api_log/`: `request`(마스킹된 질문만), `step`(소요 시간, 검색어, 필터, 청크 ID·점수, 판정, 재시도, 계산), `answer`, `error` 이벤트를 `backend/logs/YYYY-MM-DD.jsonl` 에 한 줄씩 남긴다. 미들웨어가 호출마다 request_id 를 만들고 `X-Request-ID` 헤더로 준다. 로그 쓰기 실패는 서버 로그에만 남기고 답변은 계속한다. `/api` 도 같은 스트림 경로를 써서 단계 로그가 남는다. `backend/logs/` 는 git 에서 제외한다.
+- `frontend/`(Vite + React + TypeScript, pnpm): 답변(고딕)과 약관 원문(명조)을 나란히 두는 대조형 화면. 인용 번호와 조항을 같은 형광펜 색으로 잇고, 900px 미만에서는 원문이 아래에서 올라온다. 진행 상황, 글자 스트리밍, 기준일 선택, 계산 과정 카드, 예시 질문, 안내·상담 연결·거절 답변, 오류와 다시 시도, 접힌 '처리 과정' 개발자 패널을 표시한다. 개발 중에는 Vite 프록시로 FastAPI 에 연결한다.
+
+**Why**
+- 고객이 답변과 근거 조항을 바로 대조하고, 개발자가 한 요청의 단계·검색 결과를 request_id 하나로 추적할 수 있게 한다. 백엔드와 프론트엔드를 한 저장소에 두면서 디렉터리 이름이 역할을 말하도록 바꿨다.
+
+**Changed files**
+- `backend/`(구 `src/`), `backend/agent/{agent_graph,schemas,llm,calculation_node}.py`, `backend/api_log/{__init__,schemas,log_writer,event_builders,answer_logging}.py`, `backend/run_answer_api.py`, `tests/test_answer_api.py`, `tests/test_api_log.py`, `tests/test_calculation_parameters.py`, `frontend/**`, `pyproject.toml`, `.gitignore`, `README.md`, `CLAUDE.md`, `doc/architecture_review.md`, `.claude/skills/verify-finance-rag/**`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest`: 스트림 순서(`progress`×5 → `token`… → `progress` → `answer`, 글자를 이으면 최종 답변), 진행 이벤트에 내부 상태가 빠지는지, 로그의 request→step×6→answer 흐름, 마스킹된 질문만 남는지, 오류 로그, 로그 쓰기 실패 시 답변 유지, `tool_label`.
+- `cd frontend && pnpm test && pnpm build`: SSE 조각 결합, 스트림 순서·서버 중단·끊김 오류, 상태 전이, 인용 분리, 인용 클릭 시 같은 색 조항 표시.
+- 키와 색인이 없는 환경이라 실제 FastAPI 앱을 검색과 채팅 모델만 스크립트로 바꿔 띄우고 Vite 개발 서버와 Chromium 으로 조항형, 기준일형(2013-07-01 → 2013년 판본), 계산형(466,666원, 근거 문장 형광펜), 근거 없음(거절), 개인정보(마스킹 안내·상담 연결), 서버 중단(오류 → 재시작 → 다시 시도)을 확인했다. request_id 로 `backend/logs` 의 request→step→answer 줄을 따라갔고 원문 전화번호는 로그에 없었다.
+
 ## 2026-12-17 — 질문 답변 HTTP API
 
 **What**

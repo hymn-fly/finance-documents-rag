@@ -1,8 +1,13 @@
 """Schemas shared by the retrieval functions and their callers."""
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from index.schemas import RetrievedChunk
+
+# "local" runs bge-reranker-v2-m3 in this process; "cloudflare" calls bge-reranker-base on Workers AI.
+RerankProvider = Literal["local", "cloudflare"]
 
 
 class QueryFilters(BaseModel):

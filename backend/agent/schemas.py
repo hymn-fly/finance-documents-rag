@@ -34,6 +34,8 @@ class CalculationOutcome(BaseModel):
     """What the calc node did: the tool it called with which parameters, and the result or the reason for none."""
 
     tool: str = ""
+    # Customer-facing calculator name from calc_specs.yaml, used as the calculation card's title.
+    tool_label: str = ""
     params: dict[str, Any] = {}
     basis_article: str = ""
     basis_quote: str = ""
@@ -98,7 +100,17 @@ class AgentState(TypedDict, total=False):
 
 
 class AnswerProgress(BaseModel):
+    """One finished graph step. state_update stays on the server: the request log reads it, the client never sees it."""
+
     step: str
+    duration_ms: float
+    state_update: AgentState = Field(default_factory=dict, exclude=True)
+
+
+class AnswerToken(BaseModel):
+    """A piece of the answer text as the answer model writes it; the final CustomerAnswer is the canonical text."""
+
+    text: str
 
 
 class CustomerAnswer(BaseModel):
@@ -115,3 +127,6 @@ class CustomerAnswer(BaseModel):
     notices: list[str]
     trace: list[str]
     elapsed_ms: float
+
+
+type AnswerStreamEvent = AnswerProgress | AnswerToken | CustomerAnswer

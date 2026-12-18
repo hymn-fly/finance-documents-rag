@@ -275,7 +275,8 @@ def calculate_from_extracted_parameters(
         result = run_calculator(calculator_spec, parameters)
 
     return CalculationOutcome(
-        tool=tool_name, params=parameters, missing=missing_parameters, result=result,
+        tool=tool_name, tool_label=calculator_spec.label, params=parameters, missing=missing_parameters,
+        result=result,
         basis_article=extracted_parameters.basis_article, basis_quote=extracted_parameters.basis_quote,
     )
 

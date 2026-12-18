@@ -7,6 +7,7 @@ from datetime import date
 from functools import lru_cache
 from typing import cast
 
+from langchain_core.messages import BaseMessage
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
@@ -25,7 +26,7 @@ from agent.nodes import (
     route_after_grade,
 )
 from agent.personal_information import mask_personal_information
-from agent.schemas import AgentState, AnswerProgress, CustomerAnswer
+from agent.schemas import AgentState, AnswerProgress, AnswerStreamEvent, AnswerToken, CustomerAnswer
 
 
 @lru_cache
@@ -58,6 +59,10 @@ def build_customer_answer_graph() -> CompiledStateGraph:
     graph_builder.add_edge("abstain", END)
 
     return graph_builder.compile()
+
+
+def measure_elapsed_ms(start_time: float) -> float:
+    return round(1000 * (time.perf_counter() - start_time), 1)
 
 
 def build_customer_answer(final_state: AgentState, elapsed_ms: float) -> CustomerAnswer:
@@ -95,29 +100,51 @@ def answer_customer_question(question: str, as_of: date | None = None) -> Custom
     initial_state = build_initial_answer_state(question, as_of)
     final_state = build_customer_answer_graph().invoke(initial_state, {"run_name": "customer_answer"})
 
-    return build_customer_answer(final_state, elapsed_ms=round(1000 * (time.perf_counter() - start_time), 1))
+    return build_customer_answer(final_state, elapsed_ms=measure_elapsed_ms(start_time))
 
 
-def stream_customer_answer(question: str, as_of: date | None = None) -> Iterator[AnswerProgress | CustomerAnswer]:
+def build_answer_progress(node_updates: dict[str, AgentState], duration_ms: float) -> Iterator[AnswerProgress]:
+    """One progress event per finished node, named by the node's trace entry (bump_retry reports "retry")."""
+    for node_name, state_update in node_updates.items():
+        step_names = (state_update or {}).get("trace") or [node_name]
+        yield AnswerProgress(step=step_names[-1], duration_ms=duration_ms, state_update=state_update or {})
+
+
+def extract_answer_token(message_and_metadata: tuple[BaseMessage, dict]) -> AnswerToken | None:
+    """Text written by the answer node's model; grading and calculation models also stream, but not to the customer."""
+    message, metadata = message_and_metadata
+    if metadata.get("langgraph_node") != "answer" or not message.text:
+        return None
+
+    return AnswerToken(text=message.text)
+
+
+def stream_customer_answer(question: str, as_of: date | None = None) -> Iterator[AnswerStreamEvent]:
+    """Progress per node, the answer text as it is written, then the final answer, which is the canonical text."""
     # Use the same timing and tracing setup as the one-shot answer.
     start_time = time.perf_counter()
+    step_start_time = start_time
     configure_langsmith_tracing()
 
-    # Mask the input before subscribing to graph snapshots.
+    # Mask the input before the graph sees it. updates name each node, messages carry tokens,
+    # values keep the full state for the final answer.
     final_state = build_initial_answer_state(question, as_of)
-    completed_step_count = 0
     graph_stream = build_customer_answer_graph().stream(
-        final_state, {"run_name": "customer_answer"}, stream_mode="values", version="v2",
+        final_state, {"run_name": "customer_answer"},
+        stream_mode=["updates", "messages", "values"], version="v2",
     )
 
-    # Each snapshot contains the full trace, so only send steps added since the previous snapshot.
     with closing(graph_stream):
-        for state_snapshot in graph_stream:
-            final_state = cast(AgentState, state_snapshot["data"])
-            completed_steps = final_state.get("trace", [])
-            for step in completed_steps[completed_step_count:]:
-                yield AnswerProgress(step=step)
-            completed_step_count = len(completed_steps)
+        for stream_part in graph_stream:
+            if stream_part["type"] == "updates":
+                yield from build_answer_progress(stream_part["data"], duration_ms=measure_elapsed_ms(step_start_time))
+                step_start_time = time.perf_counter()
+            elif stream_part["type"] == "messages":
+                answer_token = extract_answer_token(stream_part["data"])
+                if answer_token is not None:
+                    yield answer_token
+            else:
+                final_state = cast(AgentState, stream_part["data"])
 
-    # The last snapshot holds the full answer and its evidence.
-    yield build_customer_answer(final_state, elapsed_ms=round(1000 * (time.perf_counter() - start_time), 1))
+    # The last values snapshot holds the full answer and its evidence.
+    yield build_customer_answer(final_state, elapsed_ms=measure_elapsed_ms(start_time))

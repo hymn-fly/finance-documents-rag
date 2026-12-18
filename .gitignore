@@ -4,6 +4,9 @@
 *.png
 .vscode/*
 
+## request logs of the answer API
+backend/logs/
+
 ## data folder
 data/parsed/
 data/chunks/

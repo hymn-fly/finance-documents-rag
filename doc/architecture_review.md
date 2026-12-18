@@ -415,3 +415,72 @@ hybrid 행은 ADR-002 수치와 같다. 평가 코드를 바꾼 뒤에도 기존
 - 후보 수나 답변에 넣는 근거 수를 바꿀 때
 
 재현: `uv run python backend/run_evaluate_retrieval.py --golden-path data/golden/seed_golden.jsonl --self-query --query-mode original rewritten both --rerank --rerank-candidate-k 10`
+
+---
+
+## ADR-006. Cloudflare bge-reranker-base는 선택지로 추가하고, rerank 기본값은 로컬 v2-m3로 둔다
+
+- **Date:** 2026-12-17
+- **Status:** Accepted
+
+### 배경
+- ADR-005에서 에이전트의 rerank를 켰다. 로컬 `bge-reranker-v2-m3`는 질문마다 중앙값 약 3.5초를 더하고, 모델을 메모리에 올려야 한다.
+- 임베딩에 이미 쓰는 Cloudflare Workers AI가 reranker `@cf/baai/bge-reranker-base`를 제공한다. 로컬과 같은 모델은 아니다.
+
+### 기준
+- ADR-005의 "원 질문" 조건과 같다. `seed_golden.jsonl` 40문항, hybrid + self-query 필터, 후보 10개, top-10, MRR·Recall@5·찾은 문항 수·경과 시간을 본다.
+- 문항마다 한 번 검색한 후보를 두 모델이 똑같이 재정렬한다. 모델 사이의 차이에 검색과 필터의 흔들림이 섞이지 않는다.
+
+### 결과 (2026-12-17, 컬렉션 `finance_chunks_bge_m3`, 3639개 청크, 1회)
+
+| 방식 | 찾은 문항 | MRR | Recall@5 | 검색 + rerank 중앙값 | rerank만 중앙값 (최대) |
+|---|---:|---:|---:|---:|---:|
+| rerank 없음 | 37 | 0.662 | 0.813 | 0.3초 | - |
+| 로컬 v2-m3 | 37 | **0.783** | **0.863** | 3.8초 | 3.5초 (9.5초) |
+| Cloudflare base | 37 | 0.724 | 0.825 | **0.8초** | **0.5초** (1.5초) |
+
+참고로 ADR-005의 로컬 수치는 MRR 0.643 → 0.769, Recall@5 0.800 → 0.838, 4.0초였다.
+
+유형별 MRR:
+
+| 유형 (문항 수) | rerank 없음 | 로컬 v2-m3 | Cloudflare base |
+|---|---:|---:|---:|
+| 조항번호형 (8) | 0.75 | **0.92** | 0.73 |
+| 상품명조건형 (6) | 0.78 | 0.78 | **0.92** |
+| 메타데이터형 (5) | 0.65 | 0.90 | 0.90 |
+| 표수치형 (6) | 0.89 | **1.00** | 0.72 |
+| 복합형 (5) | 0.43 | 0.43 | **0.50** |
+| 계산형 (5) | 0.62 | **0.69** | 0.60 |
+| 유사상품비교형 (3) | 0.42 | 0.67 | 0.67 |
+| 미답변형 (2) | 0.35 | 0.63 | 0.63 |
+
+첫 정답 순위 변화 (로컬 → Cloudflare):
+- 내려간 9문항: S03 3→6, S06 1→5, S07 1→2, S16 1→2, S22 1→3, S23 1→2, S24 1→2, S31 3→6, S32 1→2
+- 올라간 5문항: S13 3→1, S14 3→2, S17 2→1, S30 8→2, S35 9→3
+- 둘 다 놓친 문항: S27, S29, S36
+
+### 결정
+- `RERANK_PROVIDER`(`settings.rerank_provider`)로 `local`과 `cloudflare` 중에서 고른다. 기본값은 `local`이다.
+- 평가 CLI는 `--rerank --rerank-provider local cloudflare`로 같은 후보에서 두 모델을 비교한다.
+- Cloudflare 호출이 재시도 후에도 실패하면 오류를 낸다. 로컬로 자동 전환하지 않는다.
+
+### 이유
+- Cloudflare의 MRR은 로컬보다 0.059 낮다. rerank로 얻는 상승폭이 로컬의 절반 정도다(+0.062 대 +0.121).
+- 조항번호형과 표수치형에서는 rerank를 하지 않을 때보다도 낮다. 약관 조항과 금리·수수료 표를 묻는 질문은 이 서비스의 핵심 질문이다.
+- 그래도 선택지로 둘 가치는 있다. 전체 MRR은 rerank를 끈 것보다 높고, 경과 시간은 로컬의 약 1/5이며, 로컬 모델을 메모리에 올리지 않는다.
+
+### 한계 / 보완책
+- **표본이 작고 1회 측정이다.** 유형별 2~8문항이라 유형별 차이는 방향만 보여 준다.
+- **순위가 내려간 원인은 확인하지 않았다.** 원 모델의 입력 한도는 512토큰으로 알고 있는데 질문과 청크를 합치면 최대 807토큰이라(ADR-003), 긴 청크가 잘렸을 수 있다. Cloudflare 문서에는 한도와 잘림 동작이 없다.
+- **답변 품질은 비교하지 않았다.** 답변에는 상위 8개를 쓴다. 첫 정답이 8위 안에 든 문항은 로컬 36개(S35가 9위), Cloudflare 37개라서, 순위 차이가 답변 차이로 이어지는지는 따로 재야 한다.
+- **경과 시간은 환경에 따라 다르다.** 로컬은 이 장비의 성능, Cloudflare는 네트워크와 서버 상태의 영향을 받는다.
+
+### 재검토 조건
+- Cloudflare가 `bge-reranker-v2-m3` 같은 더 큰 다국어 reranker를 제공할 때
+- 두 방식의 답변 품질을 비교했을 때, 또는 골든셋이 늘었을 때
+- 청크 길이를 줄일 때
+- 로컬 모델을 띄울 수 없는 환경에 배포하거나 응답 시간 목표가 생길 때
+
+재현: `uv run python backend/run_evaluate_retrieval.py --golden-path data/golden/seed_golden.jsonl --self-query --rerank --rerank-provider local cloudflare --rerank-candidate-k 10` (API 서버가 색인을 잠그므로 끄고 실행한다)
+
+원본 결과: `data/eval/retrieval_seed_golden_20261217_201520.json`

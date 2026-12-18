@@ -20,7 +20,7 @@ from agent.self_query import extract_query_filters_from_question
 from index.schemas import RetrievedChunk
 from retrieval.agent_retrieval import keep_versions_for_effective_on, search_with_filter_relaxation
 from retrieval.query_filters import is_document_review_expired
-from retrieval.rerank import rerank_chunks_by_bge_reranker
+from retrieval.rerank import rerank_chunks_by_provider
 from settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -91,8 +91,11 @@ def retrieve_evidence_chunks(state: AgentState) -> AgentState:
     valid_chunks = keep_versions_for_effective_on(search_result.retrieved_chunks, query_filters, date.today())
 
     # Order by the customer's own question, so a distorted rewrite cannot decide the ranking.
-    if get_settings().rerank_enabled:
-        evidence_chunks = rerank_chunks_by_bge_reranker(state["question"], valid_chunks, retrieval_policy.top_k)
+    settings = get_settings()
+    if settings.rerank_enabled:
+        evidence_chunks = rerank_chunks_by_provider(
+            state["question"], valid_chunks, retrieval_policy.top_k, settings.rerank_provider,
+        )
     else:
         evidence_chunks = valid_chunks[:retrieval_policy.top_k]
 

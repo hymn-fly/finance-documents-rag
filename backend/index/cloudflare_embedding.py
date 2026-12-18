@@ -1,34 +1,15 @@
 """Dense embeddings from BAAI/bge-m3 served by Cloudflare Workers AI."""
 
-import os
-import time
 from collections.abc import Iterator, Sequence
 
 import httpx
 
-from index.schemas import CloudflareCredentials, CloudflareEmbeddingResponse
+from index.cloudflare_client import REQUEST_TIMEOUT_SECONDS, post_cloudflare_model_request_with_retry
+from index.schemas import CloudflareCredentials, CloudflareEmbeddingRequest, CloudflareEmbeddingResponse
 
 CLOUDFLARE_BGE_M3_MODEL = "@cf/baai/bge-m3"
 BGE_M3_DENSE_DIMENSION = 1024
 EMBEDDING_BATCH_SIZE = 32
-MAX_REQUEST_ATTEMPTS = 5
-MAX_RETRY_WAIT_SECONDS = 30.0
-REQUEST_TIMEOUT_SECONDS = 60.0
-RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
-
-
-def load_cloudflare_credentials_from_env() -> CloudflareCredentials:
-    account_id = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
-    api_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
-
-    if not account_id or not api_token:
-        raise RuntimeError("Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN (e.g. in .env).")
-
-    return CloudflareCredentials(account_id=account_id, api_token=api_token)
-
-
-def build_cloudflare_embedding_url(account_id: str) -> str:
-    return f"https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/run/{CLOUDFLARE_BGE_M3_MODEL}"
 
 
 def split_texts_into_batches(texts: Sequence[str], batch_size: int) -> Iterator[list[str]]:
@@ -39,27 +20,9 @@ def split_texts_into_batches(texts: Sequence[str], batch_size: int) -> Iterator[
 def post_embedding_request_with_retry(
     http_client: httpx.Client, credentials: CloudflareCredentials, texts: list[str],
 ) -> httpx.Response:
-    url = build_cloudflare_embedding_url(credentials.account_id)
-    headers = {"Authorization": f"Bearer {credentials.api_token.get_secret_value()}"}
-
-    # Retry rate limits, server errors and network failures with exponential backoff.
-    for attempt in range(1, MAX_REQUEST_ATTEMPTS + 1):
-        try:
-            response = http_client.post(url, headers=headers, json={"text": texts})
-        except httpx.TransportError:
-            if attempt == MAX_REQUEST_ATTEMPTS:
-                raise
-        else:
-            if response.status_code not in RETRYABLE_STATUS_CODES or attempt == MAX_REQUEST_ATTEMPTS:
-                response.raise_for_status()
-                return response
-
-        # Wait before the next attempt.
-        wait_seconds = min(2.0 ** attempt, MAX_RETRY_WAIT_SECONDS)
-        print(f"[EMBED RETRY] attempt {attempt} failed, retrying in {wait_seconds:.0f}s")
-        time.sleep(wait_seconds)
-
-    raise AssertionError("unreachable")
+    return post_cloudflare_model_request_with_retry(
+        http_client, credentials, CLOUDFLARE_BGE_M3_MODEL, CloudflareEmbeddingRequest(text=texts),
+    )
 
 
 def parse_cloudflare_embedding_response(response: httpx.Response, expected_count: int) -> list[list[float]]:
