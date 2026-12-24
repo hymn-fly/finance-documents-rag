@@ -28,7 +28,7 @@ Each feature file starts with an H1 and one paragraph, followed by exactly four 
 ## Features
 
 - [Parse documents](./parse-documents.md): parsing by format, page judgement, chunking, and the report CSVs.
-- [Page recovery](./page-recovery.md): reparse fallbacks, OCR-cache recovery, the LLM stub, and failed pages.
+- [Page recovery](./page-recovery.md): reparse fallbacks, OCR-cache recovery, the LLM fallback, and failed pages.
 - [Index chunks](./index-chunks.md): embedding, per-document replacement, excluded duplicates, and `--delete-doc`.
 - [Search and evaluate retrieval](./evaluate-retrieval.md): ad hoc dense search and golden-set MRR/Recall@5.
 - [Render the parse graph](./render-parse-graph.md): the LangGraph diagram PNG.

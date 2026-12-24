@@ -79,6 +79,7 @@ flowchart TD
 
 - 기본 판정 결과 각 페이지는 `pass` / `reparse` / `ocr` / `fail` 중 하나. PDF가 아니면 `reparse`·`ocr`은 `fail` 처리.
 - `reparse_pages`와 `ocr_pages`는 병렬 실행되며, 복구 텍스트가 품질 판정을 통과하면 `pass`, 아니면 `llm`.
+- `llm_fallback`은 페이지를 이미지로 만들어 OpenAI 모델(`OPENAI_PAGE_EXTRACTION_MODEL`, 기본값 `gpt-6-luna`)에 보내고, 받은 텍스트를 다시 판정한다. `OPENAI_API_KEY`가 필요하다.
 - `llm_fallback`도 통과하지 못하면 `fail`. 통과 페이지가 하나라도 있으면 문서는 `chunk`로 간다(실패 페이지는 빈 텍스트로 남겨 물리 페이지 번호 유지).
 
 그래프 이미지 생성: `uv run python backend/graph/parse_graph.py` → `parse_graph.png`

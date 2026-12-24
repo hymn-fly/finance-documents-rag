@@ -44,7 +44,7 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 - `judge_default`: `parsing/parse_judgement.py` assigns each page `pass` / `reparse` / `ocr` / `fail` from text-quality metrics (`parsing/text_quality.py`: whitespace/Hangul/broken-char/single-syllable ratios) and image presence. Non-PDF pages can't be recovered → `reparse`/`ocr` become `fail`.
 - `reparse_pages` (tries `PDF_PAGE_REPARSERS` in order: pdfplumber_layout → pymupdf → pypdf) and `ocr_pages` run in parallel, joined by deferred `merge_recovery_results`. Recovered text that passes judgement → `pass`, otherwise → `llm`.
 - `ocr_pages` does not run OCR; it reads `data/ocr_cache/{doc_id}.json`, valid only if its `source_sha256` matches the source file.
-- `llm_fallback`: `parsing/llm_page_extraction.py` is currently a stub (returns `None`, logs `[LLM NEEDED]`).
+- `llm_fallback`: `parsing/llm_page_extraction.py` sends each page as a 200 dpi image to an OpenAI model (`settings.openai_page_extraction_model`, default `gpt-6-luna`; needs `OPENAI_API_KEY`). A failed request or text that fails judgement → `fail`. Results are not cached, so every parse run calls the API again.
 - `chunk` if any page passed (failed pages stay as empty text so physical page numbers are preserved), else `fail`.
 
 **Answer graph** (`backend/agent/agent_graph.py`, `answer_customer_question()`): preprocess → selfquery → retrieve → grade, then calc → answer, or bump_retry → rewrite → retrieve (at most `settings.max_retries`), or abstain. State is `AgentState` in `agent/schemas.py`; `notices` and `trace` merge by reducer, so nodes return only new entries.
@@ -62,4 +62,4 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 
 **Outputs**: `run_parse_documents.py` reads `data/documents.csv` and writes parsed text plus `parse_report`/`page_report` CSVs to `data/parsed/`. `backend/analysis/` holds one-off parser-comparison/stat scripts, not part of the pipeline.
 
-`doc/` contains the todo list, architecture review, and problem-solving history (Korean); `CHANGELOG.md` records past fixes with verification details — check it before reworking parsing/table/chunking heuristics.
+`doc/` contains the todo list, architecture review, and problem-solving history (Korean); 

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Literal, cast
 
@@ -16,7 +17,9 @@ from parsing.ocr_cache import get_cached_ocr_page_text, load_document_ocr_cache
 from parsing.parse_judgement import judge_page, judge_parsed_result
 from parsing.parsers import PDF_PAGE_REPARSERS, count_pdf_pages, parse_document_with_default_parser
 from parsing.text_quality import compute_text_quality_metrics, strip_markdown_table_syntax
-from schemas import DocReport, PageExtractor, PageReport, PageVerdict, ParseResult
+from schemas import DocReport, DocumentRecord, PageExtractor, PageReport, PageVerdict, ParseResult
+
+LLM_PAGE_WORKERS = 4
 
 type TerminalRoute = Literal["chunk", "fail"]
 type RecoveryRoute = Literal["reparse", "ocr"]
@@ -176,24 +179,33 @@ def merge_recovery_results(state: DocumentParseGraphState) -> DocumentParseGraph
     return {}
 
 
+def recover_page_with_llm(document: DocumentRecord, page: PageExtraction) -> PageExtraction:
+    request = LlmPageExtractionRequest(
+        doc_id=document.doc_id, pdf_path=document.path, page=page.page, reasons=page.reasons,
+    )
+
+    # One failed request must not stop the other pages or documents.
+    try:
+        text = extract_page_text_with_llm(request)
+    except Exception as error:
+        return judge_recovered_page_text(
+            page, "llm", None, next_status="fail", missing_reason=f"llm: {type(error).__name__}: {error}",
+        )
+
+    return judge_recovered_page_text(page, "llm", text, next_status="fail", missing_reason="")
+
+
 def llm_fallback(state: DocumentParseGraphState) -> DocumentParseGraphUpdate:
     # Log the full list once before making individual requests.
     document = state["document"]
     pages = get_pages_with_status(state, "llm")
     log_pages_requiring_llm_recovery(document.doc_id, pages)
 
-    # Run the same quality gate on any LLM text returned for a page.
-    recovered_pages: dict[int, PageExtraction] = {}
-    for page in pages:
-        request = LlmPageExtractionRequest(
-            doc_id=document.doc_id, pdf_path=document.path, page=page.page, reasons=page.reasons,
-        )
-        recovered_pages[page.page] = judge_recovered_page_text(
-            page, "llm", extract_page_text_with_llm(request),
-            next_status="fail", missing_reason="LLM 복구 미구현",
-        )
+    # Each page takes several seconds of network wait, so request a few at once.
+    with ThreadPoolExecutor(max_workers=LLM_PAGE_WORKERS) as executor:
+        recovered_pages = list(executor.map(lambda page: recover_page_with_llm(document, page), pages))
 
-    return {"pages": recovered_pages}
+    return {"pages": {page.page: page for page in recovered_pages}}
 
 
 def build_final_parse_result(state: DocumentParseGraphState) -> ParseResult:

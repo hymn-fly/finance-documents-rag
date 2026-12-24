@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 2026-12-24 — llm_fallback 구현
+
+**What**
+- 추출기가 모두 실패한 PDF 페이지를 200dpi 이미지로 만들어 OpenAI `gpt-6-luna`로 글자를 옮겨 적는다. 모델은 `OPENAI_PAGE_EXTRACTION_MODEL`로 바꾼다.
+- 한 문서의 페이지를 최대 4개까지 동시에 요청한다. 요청 실패나 잘린 응답은 `llm: <오류>` 사유를 남기고 그 페이지만 `fail`로 둔다.
+- 테스트가 실제 API를 호출하지 않도록 `tests/conftest.py`에서 막는다.
+
+**Why**
+- 글꼴 인코딩 문제로 7쪽이 `fail`이 되어 본문이 청크에 없었다. `hana_credit_terms_2009`는 약관 본문 전체가 빠져 있었다.
+- 모델은 7쪽으로 비교해 사용자가 골랐다. `hana_credit_terms_2009` 2~6쪽 글자 오류(띄어쓰기·가운뎃점 제외, 1회)와 7쪽 비용: `gpt-6-luna` 3자·약 $0.008, `gpt-6.1-terra` 0자·약 $0.067, `gpt-6.2-sol` 0자·약 $0.133, `gpt-5.4-mini` 21자·약 $0.056.
+
+**Changed files**
+- `backend/parsing/llm_page_extraction.py`, `backend/graph/parse_graph.py`, `backend/settings.py`, `tests/{conftest,test_llm_page_extraction,test_parse_graph,test_parse_judgement}.py`, `.env.example`, `README.md`, `CLAUDE.md`, `.claude/skills/verify-finance-rag/features/{README,page-recovery}.md`, `CHANGELOG.md`.
+
+**Verify**
+- `uv run pytest`를 둘로 나눠 실행: 41개 + 190개 통과.
+- 샌드박스에서 `run_parse_documents.py --only abl_cancer_2404 hana_credit_terms_2009 hana_credit_terms_2024` 실행: LLM 대상 7쪽 모두 `pass`. `hana_credit_terms_2009` 청크 1 → 23개.
+- `hana_credit_terms_2009` 2~6쪽을 PDF 내장 텍스트와 비교(띄어쓰기·가운뎃점 제외): 약 7,400자 중 3자 다름(`[` `]` → `(` `)`, `생긴` → `생길`).
+- `abl_cancer_2404` 6쪽의 `제N조 … | 쪽수` 줄은 기존 목차 제거 규칙 때문에 청크에서 빠진다. 페이지 텍스트에는 남아 있다.
+- 전체 문서 재파싱과 재색인은 하지 않았다.
+
 ## 2026-12-17 — Cloudflare reranker 선택 추가
 
 **What**
