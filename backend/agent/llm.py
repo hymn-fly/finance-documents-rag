@@ -117,6 +117,13 @@ def get_chat_model_for_role(
     model_kwargs: dict[str, Any] = {"temperature": temperature}
     if model_spec.startswith("openai:"):
         model_kwargs["api_key"] = settings.openai_api_key
+
+        # gpt-6-luna reasons and calls functions together only on the Responses API, without a temperature.
+        if settings.openai_reasoning_effort:
+            del model_kwargs["temperature"]
+            model_kwargs.update(
+                use_responses_api=True, reasoning={"effort": settings.openai_reasoning_effort}, store=False,
+            )
     elif model_spec.startswith("anthropic:"):
         model_kwargs["api_key"] = settings.anthropic_api_key
     elif model_spec.startswith("ollama:"):

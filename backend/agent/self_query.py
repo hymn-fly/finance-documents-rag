@@ -100,7 +100,10 @@ def extract_query_filters_from_question(
     today = today or date.today()
 
     # Ask the model; a failed call only loses filtering, so search proceeds unfiltered.
-    self_query_chain = build_self_query_prompt() | chat_model.with_structured_output(SelfQueryOutput)
+    # Function calling, because the streamed json_schema request keeps a $ref that OpenAI rejects.
+    self_query_chain = build_self_query_prompt() | chat_model.with_structured_output(
+        SelfQueryOutput, method="function_calling"
+    )
     try:
         self_query_output = SelfQueryOutput.model_validate(self_query_chain.invoke({
             "question": question,

@@ -21,10 +21,12 @@ class Settings(BaseSettings):
     # LLM: "provider:model" strings, so switching provider is a .env change only.
     openai_api_key: str = ""
     anthropic_api_key: str = ""
-    llm_model_main: str = "openai:gpt-5.4-mini"
-    llm_model_small: str = "openai:gpt-5.4-nano"
+    llm_model_main: str = "openai:gpt-6-luna"
+    llm_model_small: str = "openai:gpt-6-luna"
     llm_model_local: str = "ollama:qwen3:4b"
     ollama_base_url: str = "http://localhost:11434"
+    # Empty for an OpenAI model that does not reason (e.g. gpt-4.1-mini).
+    openai_reasoning_effort: str = "low"
 
     # Parsing: OpenAI model that reads page images no text extractor could recover.
     openai_page_extraction_model: str = "gpt-6-luna"
