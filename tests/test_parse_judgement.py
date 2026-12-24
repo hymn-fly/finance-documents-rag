@@ -287,6 +287,6 @@ def test_main_saves_reports(monkeypatch, tmp_path, use_custom_output):
     assert json.loads(page_rows[1]["attempted_extractors"]) == [
         DEFAULT_PDF_PARSER_NAME, "ocr_cache", "llm",
     ]
-    assert "LLM 복구 미구현" in page_rows[1]["page_reasons"]
+    assert "llm: RuntimeError" in page_rows[1]["page_reasons"]
     assert "page_parser_names" not in chunks[0]["meta"]
     assert chunks[0]["meta"]["parser_name"] == DEFAULT_PDF_PARSER_NAME

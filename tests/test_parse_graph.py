@@ -173,7 +173,8 @@ def test_graph_partial_llm(monkeypatch, tmp_path, capsys):
 
     state = invoke_parse_graph(document)
 
-    assert [(request.doc_id, request.pdf_path, request.page) for request in requests] == [
+    # Pages are requested in parallel, so the call order is not fixed.
+    assert sorted((request.doc_id, request.pdf_path, request.page) for request in requests) == [
         (document.doc_id, document.path, 2), (document.doc_id, document.path, 3),
     ]
     assert "[LLM NEEDED] partial: pages [2, 3]" in capsys.readouterr().out
@@ -183,7 +184,7 @@ def test_graph_partial_llm(monkeypatch, tmp_path, capsys):
     assert state["pages"][3].extractor == "llm"
 
 
-# OCR 캐시도 LLM 결과도 없으면 통과 페이지가 없어 fail 노드에서 종료하는지 확인
+# OCR 캐시가 없고 LLM 호출도 실패하면 사유를 남기고 fail 노드에서 종료하는지 확인
 def test_graph_fail(monkeypatch, tmp_path, capsys):
     document = DocumentRecord(doc_id="fail", format="pdf", path=tmp_path / "fail.pdf")
     mock_default_parser(monkeypatch, document, [""], image_pages=[1])
@@ -192,7 +193,7 @@ def test_graph_fail(monkeypatch, tmp_path, capsys):
     state = invoke_parse_graph(document)
 
     assert state["pages"][1].status == "fail"
-    assert "LLM 복구 미구현" in state["pages"][1].reasons
+    assert any(reason.startswith("llm: RuntimeError") for reason in state["pages"][1].reasons)
     assert not state["final_parse_result"].succeeded
     assert state["chunks"] == []
     assert "통과 페이지 없음" in state["failure_reasons"]

@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     llm_model_local: str = "ollama:qwen3:4b"
     ollama_base_url: str = "http://localhost:11434"
 
+    # Parsing: OpenAI model that reads page images no text extractor could recover.
+    openai_page_extraction_model: str = "gpt-6-luna"
+
     # Agent: searches after the first one, and whether and where a bge-reranker reorders the candidates.
     max_retries: int = 2
     rerank_enabled: bool = True
