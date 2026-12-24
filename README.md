@@ -15,8 +15,8 @@ finance-documents-rag/
 
 **테스트셋 위치** · `data/golden/`
 
-- 검색 평가용 질문은 `data/golden/seed_golden.jsonl`에 있습니다.
-- 계산 평가용 질문은 `data/golden/calc_golden.jsonl`에 있습니다.
+- 검색 평가용 질문 : `data/golden/seed_golden.jsonl`
+- 계산 평가용 질문 : `data/golden/calc_golden.jsonl`
 
 ## Ingestion Graph
 
