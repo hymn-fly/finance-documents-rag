@@ -32,6 +32,12 @@ class CalculatorSpec(BaseModel):
     required: list[str] = []
     from_question: dict[str, str] = {}
     from_document: dict[str, str] = {}
+    # from_question names the document also states; read there when the question leaves them out.
+    document_fallback: list[str] = []
+    # from_document names never read from the question alone, where the model guesses them.
+    document_only: list[str] = []
+    # Parameter → its value → parameters that value makes required (inpatient needs payout_pct).
+    required_when: dict[str, dict[str, list[str]]] = {}
     # When all of these are known the function can decide without the required parameters.
     required_unless: list[str] = []
 

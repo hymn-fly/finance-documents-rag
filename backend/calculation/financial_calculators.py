@@ -6,7 +6,7 @@ truncation rules, caps) from the document; the pure functions here do the arithm
 formula produces plausible wrong numbers.
 
 Arguments come from a model, so validate_call rejects values outside the declared types
-(month_rule="경과월수 ÷ 계약월수", ratio=80) instead of calculating with them.
+(month_rule="경과월수 ÷ 계약월수", health_copay_rate=60) instead of calculating with them.
 """
 
 import math
@@ -27,6 +27,7 @@ from calculation.schemas import CalculationResult
 type Rounding = Literal["truncate_won", "round_won", "none"]
 # A share written as 0~1; 80 for "80%" is a unit mistake and must not be calculated with.
 type Fraction = Annotated[float, Field(ge=0, le=1)]
+type Percentage = Annotated[float, Field(ge=0, le=100)]
 
 # Absorbs binary floating point error (466666.99999999 for an exact 466667) before flooring.
 FLOOR_TOLERANCE = 1e-9
@@ -45,6 +46,10 @@ def apply_won_rounding(amount: float, rounding: Rounding) -> float:
     return amount
 
 
+def convert_months_to_days(months: float) -> int:
+    return round(months * 365 / 12)
+
+
 def truncate_rate(rate: float, decimal_places: int) -> float:
     scale = 10 ** decimal_places
 
@@ -57,15 +62,14 @@ def truncate_rate(rate: float, decimal_places: int) -> float:
 @validate_call
 def savings_early_termination_rate(
     *,
+    band_kind: Literal["ratio", "deduction", "fixed"],
+    band_value_pct: Percentage,
     base_rate_pct: float | None = None,
     months_elapsed: float | None = None,
     months_contract: int | None = None,
     days_elapsed: int | None = None,
     days_contract: int | None = None,
-    ratio: Fraction | None = None,
-    fixed_rate_pct: float | None = None,
     min_rate_pct: float = 0.0,
-    deduction_pct: Fraction | None = None,
     rate_precision: int = 3,
     month_rule: Literal["floor", "ceil"] = "floor",
 ) -> CalculationResult:
@@ -76,23 +80,28 @@ def savings_early_termination_rate(
       C 일할 적용률형: 기본금리 × 적용률 × 경과일수/계약일수         (카카오뱅크)
 
     구간표 첫 행은 산식이 아니라 고정값인 경우가 많다(농협 '3개월 미만 0.1%').
-    그때는 fixed_rate_pct 로 받고 산식을 적용하지 않는다.
+    그때는 band_kind="fixed" 로 받고 산식을 적용하지 않는다.
     """
     # A fixed band needs no formula.
-    if fixed_rate_pct is not None:
+    if band_kind == "fixed":
         return CalculationResult(
-            value=fixed_rate_pct, unit="%", steps=[f"구간 고정값 {fixed_rate_pct}%"], rules={"band": "fixed"},
+            value=band_value_pct, unit="%", steps=[f"구간 고정값 {band_value_pct:g}%"], rules={"band": "fixed"},
+        )
+
+    # 50% written as 0.5 passes the range check but gives a hundredth of the rate; no product has a band this low.
+    if 0 < band_value_pct <= 1:
+        return CalculationResult(
+            unit="%",
+            abstain_reason=f"적용률(또는 차감률)이 {band_value_pct:g}%로 읽혀 단위가 맞지 않아 계산하지 않았습니다.",
         )
     if base_rate_pct is None:
         return CalculationResult(unit="%", abstain_reason="기본이율을 찾지 못했습니다.")
 
     # Share of the base rate that survives early termination.
-    if deduction_pct is not None:
-        rate_factor, rate_factor_label = 1 - deduction_pct, f"(1 − 차감률 {deduction_pct:.0%})"
-    elif ratio is not None:
-        rate_factor, rate_factor_label = ratio, f"적용률 {ratio:.0%}"
+    if band_kind == "deduction":
+        rate_factor, rate_factor_label = 1 - band_value_pct / 100, f"(1 − 차감률 {band_value_pct:g}%)"
     else:
-        return CalculationResult(unit="%", abstain_reason="적용률(또는 차감률)을 문서에서 찾지 못했습니다.")
+        rate_factor, rate_factor_label = band_value_pct / 100, f"적용률 {band_value_pct:g}%"
 
     # Share of the contract period that has passed; it cannot exceed the contract.
     if days_elapsed is not None and days_contract:
@@ -223,6 +232,8 @@ def prepayment_fee(
     fee_rate_pct: float | None = None,
     days_remaining: int | None = None,
     days_total: int | None = None,
+    months_total: float | None = None,
+    months_elapsed: float | None = None,
     remaining_ratio: Fraction | None = None,
     leap_year: bool = False,
     waiver_months: float | None = None,
@@ -235,7 +246,21 @@ def prepayment_fee(
     면제 판정을 가장 먼저 한다. '만기까지 3개월 미만이면 면제'인데 산식부터 돌리면 0원이어야 할
     답에 숫자가 나온다. 면제면 금액과 요율을 몰라도 답이 나온다. 면제 기준은 은행마다 다르다
     (하나 3개월, iM 1개월, 삼성화재 3개월).
+
+    기간은 '3년 만기, 2년 후'처럼 개월로 받으면 여기서 일수로 바꾼다(3년 → 1,095일).
     """
+    # Work out the remaining period, so the model only reads what the question states.
+    if months_to_maturity is None and months_total is not None and months_elapsed is not None:
+        months_to_maturity = months_total - months_elapsed
+    if days_total is None and months_total is not None:
+        days_total = convert_months_to_days(months_total)
+    if days_remaining is None and months_to_maturity is not None:
+        days_remaining = convert_months_to_days(months_to_maturity)
+
+    # "부과기간 3년" misread as a waiver would waive every repayment of a 3-year loan.
+    if waiver_months is not None and days_total and convert_months_to_days(waiver_months) >= days_total:
+        waiver_months = None
+
     # Waiver first: it needs neither the amount nor the rate.
     if waiver_months is not None and months_to_maturity is not None and months_to_maturity < waiver_months:
         return CalculationResult(
@@ -377,24 +402,31 @@ def card_overseas_charge(
 
 @validate_call
 def silson_outpatient_payout(
-    *, copay: int, fixed_deductible: int, coinsurance_pct: float = 20.0, health_copay_rate: Fraction | None = None,
+    *,
+    copay: int,
+    generation: Literal["4세대", "5세대"],
+    fixed_deductible: int,
+    coinsurance_pct: float = 20.0,
+    health_copay_rate: Fraction | None = None,
 ) -> CalculationResult:
     """실손 급여 통원 보험금 = 본인부담금 − 공제금액. 공제금액은 후보 중 가장 큰 금액이다.
 
       4세대: max(정액, 보장대상의료비 × 20%)
       5세대: max(정액, 보장대상의료비 × 20%, 보장대상의료비 × 건강보험 본인부담률)
 
-    health_copay_rate 를 주면 5세대, 안 주면 4세대로 계산한다. 세대가 답을 바꾸므로 경고를 남긴다.
+    세대가 답을 바꾸므로 본인부담률 유무로 추정하지 않고 generation 으로 받으며, 경고를 남긴다.
     """
+    # A missing rate must not turn a 5세대 policy into a 4세대 calculation.
+    if generation == "5세대" and health_copay_rate is None:
+        return CalculationResult(unit="원", abstain_reason="5세대 공제에 필요한 건강보험 본인부담률을 찾지 못했습니다.")
+
     # Deductible candidates depend on the policy generation.
     deductible_by_label = {
         f"정액 {fixed_deductible:,}": float(fixed_deductible),
         f"의료비의 {coinsurance_pct}%": copay * coinsurance_pct / 100,
     }
-    generation = "4세대"
-    if health_copay_rate is not None:
+    if generation == "5세대":
         deductible_by_label[f"본인부담률 {health_copay_rate:.0%}"] = copay * health_copay_rate
-        generation = "5세대"
 
     # Subtract the largest candidate.
     largest_label = max(deductible_by_label, key=deductible_by_label.__getitem__)
