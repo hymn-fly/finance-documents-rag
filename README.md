@@ -6,44 +6,17 @@
 
 ```
 finance-documents-rag/
-├── AGENTS.md                     # 코딩 컨벤션
-├── doc/
-│   ├── README.md                 # Todo, 기술적 고민 메모
-│   ├── architecture_review.md
-│   └── problem_solving_history.md
-├── data/
-│   ├── documents.csv             # 파싱 대상 문서 목록(DocumentRecord)
-│   ├── raw/                      # 원본 문서
-│   ├── bundled/                  # 법령 원문(xml, hwp, pdf)
-│   ├── ocr_cache/                # 문서별 OCR 결과 캐시(json)
-│   ├── parsed/                   # 파싱 텍스트, parse_report/page_report CSV
-│   ├── chunks/chunks.jsonl       # 청킹 결과
-│   ├── index/qdrant/             # Qdrant 로컬 저장소
-│   ├── golden/                   # 검색 평가용 질의셋(seed_golden.jsonl 등)
-│   └── eval/                     # 검색 평가 결과 JSON(문항별)
-├── backend/
-│   ├── schemas.py                # 공용 스키마(DocumentRecord, ParseResult, Chunk, DocReport …)
-│   ├── run_parse_documents.py    # 1) 파싱·청킹 실행
-│   ├── run_index_chunks.py       # 2) 임베딩·Qdrant 색인
-│   ├── run_evaluate_retrieval.py # 3) 검색 평가
-│   ├── run_evaluate_self_query.py # 질문에서 뽑은 필터 평가
-│   ├── run_answer_question.py    # 4) 질문에 답하기
-│   ├── run_answer_api.py         # 질문 답변 HTTP API(FastAPI, SSE)
-│   ├── settings.py               # .env 설정(LLM, 재시도 상한, rerank)
-│   ├── graph/                    # LangGraph ingestion graph와 State 스키마
-│   ├── parsing/                  # 포맷별 파서, 품질 판정, OCR 캐시, 표 추출, 청킹
-│   ├── index/                    # BGE-M3 임베딩(Cloudflare), Qdrant 색인
-│   ├── retrieval/                # dense, BM25(Kiwi), RRF 하이브리드 검색, 필터, rerank
-│   ├── agent/                    # 질의응답 LangGraph, 프롬프트, 정책 문구(policy.yaml)
-│   ├── calculation/              # 이자·수수료·보험금 계산 함수와 명세(calc_specs.yaml)
-│   ├── evaluation/               # golden 질의 기반 검색 평가
-│   ├── api_log/                  # API 요청 로그(request·step·answer·error 이벤트)
-│   ├── logs/                     # 요청 로그 YYYY-MM-DD.jsonl (git 제외)
-│   └── analysis/                 # 파서 비교·파싱 통계 분석 스크립트
-├── frontend/                     # 채팅 UI(Vite + React + TypeScript, pnpm)
-│   └── src/                      # api, chat, evidence, calculation, developer, styles
-└── tests/                        # pytest
+├── backend/     # 문서 처리, 색인, 검색, 질의응답 API 및 평가
+├── data/        # 원본 문서, 처리 결과, 검색 인덱스 및 평가 데이터
+├── docs/        # 프로젝트 문서 및 강의 자료
+├── frontend/    # 채팅 UI
+└── tests/       # 백엔드 테스트
 ```
+
+**테스트셋 위치** · `data/golden/`
+
+- 검색 평가용 질문은 `data/golden/seed_golden.jsonl`에 있습니다.
+- 계산 평가용 질문은 `data/golden/calc_golden.jsonl`에 있습니다.
 
 ## Ingestion Graph
 
@@ -131,7 +104,7 @@ uv run pytest
 
 `OPENAI_API_KEY`가 없으면 가짜 모델이 동작해 그래프는 돌지만 답변은 만들지 않는다. `LANGSMITH_API_KEY`와 `LANGSMITH_TRACING=true`를 넣으면 LangSmith 프로젝트 `finance-document-rag`에 실행 기록이 남는다. rerank가 느리면 `RERANK_ENABLED=false`로 끄거나, `RERANK_PROVIDER=cloudflare`로 바꿔 로컬 모델(`bge-reranker-v2-m3`) 대신 Cloudflare Workers AI의 `bge-reranker-base`를 쓴다(기본값 `local`).
 
-### 질문 답변 API 실행
+### Backend 실행
 
 색인을 만든 뒤 프로젝트 루트에서 서버를 실행한다. 로컬 Qdrant는 한 프로세스가 색인 디렉터리를 점유하므로 서버를 워커 하나로 실행하고, 같은 색인을 사용하는 CLI 작업은 서버를 종료한 뒤 실행한다.
 
@@ -151,7 +124,7 @@ curl -N http://127.0.0.1:8000/api/stream \
   -d '{"question":"정기예금 만기 후 이율은?","as_of":"2025-02-01"}'
 ```
 
-### 채팅 화면(frontend)
+### Frontend(채팅화면) 실행
 
 API 서버를 띄운 상태에서 개발 서버를 실행한다. Vite가 `/api`를 `http://127.0.0.1:8000`으로 넘긴다(`API_SERVER_URL`로 변경).
 

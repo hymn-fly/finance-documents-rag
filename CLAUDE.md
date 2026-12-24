@@ -18,6 +18,7 @@ uv run pytest -k judge_page               # by keyword
 uv run python backend/run_parse_documents.py [--only DOC_ID ...] [--output PATH]     # → data/parsed/, data/chunks/chunks.jsonl
 uv run python backend/run_index_chunks.py [--chunks-path PATH] [--collection NAME] [--only DOC_ID ...] [--delete-doc DOC_ID ...]  # → data/index/qdrant
 uv run python backend/run_evaluate_retrieval.py [--golden-path PATH] [--collection NAME] [--top-k K] [--retriever {dense,bm25,hybrid}] [--rerank] [--rerank-provider {local,cloudflare} ...] [--rerank-candidate-k N] [--self-query] [--query-mode {original,rewritten,both} ...] [--extract-parameters] [--generate-answers] [--output PATH]  # → data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json
+uv run python backend/run_evaluate_calculation.py [--only QUESTION_ID ...] [--runs N] [--workers N] [--golden-path PATH] [--output PATH]  # whole agent on calc_golden.jsonl → data/eval/calculation_*.jsonl
 uv run python backend/run_answer_question.py "<question>" [--as-of YYYY-MM-DD]   # answer one question
 
 uv run python backend/graph/parse_graph.py    # render parse_graph.png

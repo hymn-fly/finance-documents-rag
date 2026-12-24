@@ -6,7 +6,7 @@ from pathlib import Path
 
 from agent.schemas import AgentState, merge_notices
 from evaluation.retrieval_evaluation import PROJECT_ROOT
-from evaluation.schemas import GoldenQuestion, QuestionRetrievalResult, RetrievalEvaluationRecord
+from evaluation.schemas import EvaluatedCalculation, GoldenQuestion, QuestionRetrievalResult, RetrievalEvaluationRecord
 from retrieval.schemas import QueryFilters
 
 RETRIEVAL_JSON_DIRECTORY = PROJECT_ROOT / "data" / "eval"
@@ -25,11 +25,16 @@ def build_retrieval_evaluation_record(
     answer_update: AgentState | None,
 ) -> RetrievalEvaluationRecord:
     """The updates are what the agent's nodes returned; None means that step was off."""
-    # The calc node leaves out "calculation" when the question needs none; the tool is "" when no calculator fits.
+    # The calc node leaves out "calculations" when the question needs none; the tool is "" when no calculator fits.
+    evaluated_calculations = None if calculation_update is None else [
+        EvaluatedCalculation(
+            case_label=calculation.case_label, tool=calculation.tool,
+            filled_parameters=calculation.params, missing_parameters=calculation.missing,
+        )
+        for calculation in calculation_update.get("calculations", []) if calculation.tool
+    ]
     calculation_update = calculation_update or {}
     answer_update = answer_update or {}
-    calculation = calculation_update.get("calculation")
-    has_calculation_tool = calculation is not None and calculation.tool != ""
 
     return RetrievalEvaluationRecord(
         run=run_name,
@@ -43,9 +48,7 @@ def build_retrieval_evaluation_record(
         gold_chunk_ids=question.gold_chunk_ids,
         retrieved_chunk_ids=[chunk.payload.chunk_id for chunk in result.retrieved_chunks],
         extracted_filters=query_filters.model_dump(exclude_none=True) if query_filters is not None else None,
-        calculation_tool=calculation.tool if has_calculation_tool else None,
-        filled_parameters=calculation.params if has_calculation_tool else None,
-        missing_parameters=calculation.missing if has_calculation_tool else [],
+        calculations=evaluated_calculations,
         calculation_notices=calculation_update.get("notices", []),
         first_rank=result.first_rank,
         reciprocal_rank=result.reciprocal_rank,

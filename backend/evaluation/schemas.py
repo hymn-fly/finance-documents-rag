@@ -4,7 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from agent.schemas import EvidenceVerdict
+from agent.schemas import CalculationOutcome, EvidenceVerdict
 from index.schemas import RetrievedChunk
 from retrieval.schemas import QueryFilters
 
@@ -30,6 +30,15 @@ class QuestionRetrievalResult(BaseModel):
     elapsed_ms: float
 
 
+class EvaluatedCalculation(BaseModel):
+    """One case the calculation step tried: its calculator and what the model filled in."""
+
+    case_label: str
+    tool: str
+    filled_parameters: dict[str, Any]
+    missing_parameters: list[str]
+
+
 class RetrievalEvaluationRecord(BaseModel):
     """One evaluated question in one run, as saved to JSON."""
 
@@ -45,10 +54,8 @@ class RetrievalEvaluationRecord(BaseModel):
     retrieved_chunk_ids: list[str]
     # None when self-query was off, {} when it was on but extracted nothing.
     extracted_filters: dict[str, str] | None
-    # None when extraction was off or no calculator was chosen.
-    calculation_tool: str | None
-    filled_parameters: dict[str, Any] | None
-    missing_parameters: list[str]
+    # None when extraction was off, [] when it was on but chose no calculator.
+    calculations: list[EvaluatedCalculation] | None
     calculation_notices: list[str]
     first_rank: int | None
     reciprocal_rank: float
@@ -64,3 +71,58 @@ class SelfQueryEvaluationResult(BaseModel):
     filter_key_matches: dict[str, bool] | None
     kept_gold_chunk_ids: list[str]
     dropped_gold_chunk_ids: list[str]
+
+
+class CalculationExpectedValue(BaseModel):
+    # A string for answers that are not one number (a range, a waiver); None when the question must be declined.
+    value: int | float | str | None
+    unit: str
+
+
+class CalculationAlternative(BaseModel):
+    label: str
+    value: int | float | str | None
+
+
+class CalculationGoldenQuestion(BaseModel):
+    """One line of data/golden/calc_golden.jsonl; the fields that only document the golden answer are ignored."""
+
+    id: str
+    answerable: bool
+    question: str
+    expected: CalculationExpectedValue
+    alternatives: list[CalculationAlternative] = []
+
+
+class CalculationTarget(BaseModel):
+    """One value a question asks for."""
+
+    label: str
+    value: int | float | str | None
+    unit: str
+
+
+class CalculationTargetScore(BaseModel):
+    """Whether a calculator returned the target and whether the answer states it; None when a person must judge."""
+
+    target: CalculationTarget
+    in_calculations: bool | None
+    in_answer: bool | None
+
+
+class CalculationEvaluationRecord(BaseModel):
+    """One golden question answered once by the agent, as saved to JSONL."""
+
+    run: int
+    question_id: str
+    question: str
+    answer: str
+    abstained: bool
+    grade: EvidenceVerdict
+    trace: list[str]
+    notices: list[str]
+    query_filters: QueryFilters
+    retrieved_chunk_ids: list[str]
+    calculations: list[CalculationOutcome]
+    target_scores: list[CalculationTargetScore]
+    elapsed_ms: float

@@ -9,7 +9,7 @@ A user searches the indexed chunks with a Korean query (dense BGE-M3 search over
 - `eval-guard` stops with `ValueError: Gold chunk ids not found in <collection>` when a gold chunk is not indexed.
 - `eval-options` sets the question file, collection, and depth with `--golden-path`, `--collection`, and `--top-k`.
 - `eval-json` saves one record per run and question: expected and generated answers, gold and retrieved chunk ids, filters, calculation parameters, and scores. `--output` sets the path. The default is `data/eval/retrieval_{golden file stem}_{YYYYMMDD_HHMMSS}.json`. `extracted_filters` is `null` without `--self-query`.
-- `eval-parameters` fills the calculation fields with `--extract-parameters`. It runs the agent's calculation step on the top chunks of each run (`retrieval.top_k` in `backend/agent/policy.yaml`).
+- `eval-parameters` fills `calculations` (one entry per case: `case_label`, `tool`, `filled_parameters`, `missing_parameters`; `null` when off, `[]` when no calculator fits) with `--extract-parameters`. It runs the agent's calculation step on the top chunks of each run (`retrieval.top_k` in `backend/agent/policy.yaml`).
 - `eval-answers` fills `generated_answer`, `answer_notices`, and `evidence_grade` with `--generate-answers`. It runs the agent's grading, calculation, and answer steps on the same chunks, so it also fills the calculation fields.
 
 ## How to get to it (user POV)
@@ -33,7 +33,7 @@ Preconditions:
 ## Gotchas
 
 - The calculation parameters and generated answers in the JSON file come from the chunks that this evaluation retrieved. The evaluation does not filter document editions by reference date and does not retry a search, so they can differ from the agent's final answer.
-- `--extract-parameters` needs `OPENAI_API_KEY`. Without it, calculation questions get only a notice in `calculation_notices`. With it, each run of a calculation question makes up to two LLM calls.
+- `--extract-parameters` needs `OPENAI_API_KEY`. Without it, calculation questions get only a notice in `calculation_notices`. With it, each run of a calculation question makes one LLM call to split it into cases, then two or three per case.
 - Gold `chunk_id`s are tied to the chunking output. After a chunking change, the old IDs may no longer exist and the guard fires. That shows the golden set needs updating. It is not a retrieval regression.
 - According to its commit history, `data/golden/seed_golden.jsonl` still needs `gold_chunk_ids` filled in. Expect the guard or zero scores there until that is done.
 - Every question makes one Cloudflare embedding call, so the 401 token problem described in [Index chunks](./index-chunks.md) also blocks this feature.
