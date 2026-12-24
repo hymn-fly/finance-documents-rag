@@ -62,4 +62,4 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 
 **Outputs**: `run_parse_documents.py` reads `data/documents.csv` and writes parsed text plus `parse_report`/`page_report` CSVs to `data/parsed/`. `backend/analysis/` holds one-off parser-comparison/stat scripts, not part of the pipeline.
 
-`doc/` contains the todo list, architecture review, and problem-solving history (Korean); `CHANGELOG.md` records past fixes with verification details — check it before reworking parsing/table/chunking heuristics.
+`doc/` contains the todo list, architecture review, and problem-solving history (Korean); 
