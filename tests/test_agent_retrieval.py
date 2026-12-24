@@ -3,6 +3,7 @@ from datetime import date
 from index.schemas import ChunkPointPayload, RetrievedChunk
 from retrieval import agent_retrieval
 from retrieval.agent_retrieval import (
+    add_split_table_neighbors,
     keep_versions_for_effective_on,
     search_chunks_by_multiple_queries,
     search_with_filter_relaxation,
@@ -74,3 +75,26 @@ def test_keep_versions_for_effective_on():
     assert list_kept_doc_ids("2020-10-22") == ["v2013"]
     assert list_kept_doc_ids("latest") == ["v2024"]
     assert list_kept_doc_ids(None) == ["v2009", "v2013", "v2024"]
+
+
+def make_table_chunk(seq: int, page: int, text: str) -> RetrievedChunk:
+    chunk = make_retrieved_chunk("silson")
+    payload = chunk.payload.model_copy(update={
+        "chunk_id": f"silson#본문#{seq}", "seq": seq, "page_start": page, "page_end": page, "text": text,
+    })
+
+    return RetrievedChunk(score=1.0, payload=payload)
+
+
+# 표 머리글이 이어지는 다음 페이지 청크는 원래 청크 바로 뒤에 붙이고, 머리글이 다른 이웃은 넣지 않는지 확인
+def test_add_split_table_neighbors(monkeypatch):
+    unrelated = make_table_chunk(177, 287, "용어: 희귀질환, 정의: 별표4 질환")
+    table_start = make_table_chunk(178, 288, "보장종목: 상해, 보상하는 사항: 입원은 50%")
+    table_rest = make_table_chunk(179, 289, "보상하는 사항: 통원은 5만원과 50% 중 큰 금액")
+    payload_by_chunk_id = {chunk.payload.chunk_id: chunk.payload for chunk in (unrelated, table_rest)}
+    monkeypatch.setattr(agent_retrieval, "get_local_qdrant_client", lambda: None)
+    monkeypatch.setattr(agent_retrieval, "load_chunk_payloads_by_chunk_ids", lambda *_: payload_by_chunk_id)
+
+    evidence_chunks = add_split_table_neighbors([table_start, make_retrieved_chunk("other")])
+
+    assert [chunk.payload.chunk_id for chunk in evidence_chunks] == ["silson#본문#178", "silson#본문#179", "other#제7조#1"]

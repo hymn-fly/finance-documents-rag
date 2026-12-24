@@ -88,6 +88,8 @@ class Chunk:
     text: str
     article: str = ""
     article_title: str = ""
+    # Terms the chunk belongs to (실손의료보험 특별약관1), for files that hold several standard terms.
+    section_title: str = ""
     seq: int = 0
     page_start: int = 0
     page_end: int = 0

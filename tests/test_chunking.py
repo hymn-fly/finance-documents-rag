@@ -431,3 +431,26 @@ def test_append_page_prefix():
         original_offset,
         PageCharOffset(page=8, start=len(original_text), end=len(segment.text)),
     ]
+
+
+# 표준약관의 제목이 다음 제목 전까지 뒤 조항·페이지로 이어지고, 체크박스 줄은 제목이 아니며, chunk_id 는 그대로인지 확인
+def test_chunk_section_title():
+    page_texts = [
+        "□ 실손의료보험 특별약관1(중증 비급여)\n제1조(보장종목) 중증\n□ 동의함 □ 동의하지 않음",
+        "제2조(보상) 70%\n",
+        "<배상책임보험> <개정 2010.3.29.>\n제1조(목적) 배상",
+    ]
+    parse_result = ParseResult(doc_id="terms", parser_name="test", succeeded=True, page_texts=page_texts)
+
+    def list_ids_and_titles(doc_type):
+        document = DocumentRecord(doc_id="terms", format="pdf", path=Path("terms.pdf"), doc_type=doc_type)
+        chunks = chunk_document(document, parse_result)
+        return [chunk.chunk_id for chunk in chunks], {chunk.chunk_id: chunk.section_title for chunk in chunks}
+
+    titled_ids, title_by_id = list_ids_and_titles("표준약관")
+    untitled_ids, untitled_by_id = list_ids_and_titles("약관")
+
+    assert title_by_id["terms#제1조#1"] == title_by_id["terms#제2조#1"] == "실손의료보험 특별약관1(중증 비급여)"
+    assert title_by_id["terms#제1조#2"] == "배상책임보험"
+    assert titled_ids == untitled_ids
+    assert set(untitled_by_id.values()) == {""}

@@ -6,6 +6,7 @@ import torch
 from sentence_transformers import CrossEncoder
 
 from index.schemas import RetrievedChunk
+from index.search_text import build_search_text
 from retrieval.cloudflare_rerank import score_texts_with_cloudflare_bge_reranker
 from retrieval.dense_search import get_cloudflare_credentials
 from retrieval.schemas import RerankProvider
@@ -47,11 +48,15 @@ def sort_chunks_by_rerank_scores(
     return sorted(rescored_chunks, key=lambda chunk: chunk.score, reverse=True)[:top_k]
 
 
+def list_search_texts(chunks: list[RetrievedChunk]) -> list[str]:
+    return [build_search_text(chunk.payload.section_title, chunk.payload.text) for chunk in chunks]
+
+
 def rerank_chunks_by_bge_reranker(query: str, candidate_chunks: list[RetrievedChunk], top_k: int) -> list[RetrievedChunk]:
     if not candidate_chunks:
         return []
 
-    query_chunk_pairs = [(query, candidate_chunk.payload.text) for candidate_chunk in candidate_chunks]
+    query_chunk_pairs = [(query, chunk_text) for chunk_text in list_search_texts(candidate_chunks)]
     rerank_scores = get_bge_reranker().predict(query_chunk_pairs, batch_size=RERANKER_BATCH_SIZE).tolist()
 
     return sort_chunks_by_rerank_scores(candidate_chunks, rerank_scores, top_k)
@@ -63,7 +68,7 @@ def rerank_chunks_by_cloudflare_bge_reranker(
     if not candidate_chunks:
         return []
 
-    chunk_texts = [candidate_chunk.payload.text for candidate_chunk in candidate_chunks]
+    chunk_texts = list_search_texts(candidate_chunks)
     rerank_scores = score_texts_with_cloudflare_bge_reranker(query, chunk_texts, get_cloudflare_credentials())
 
     return sort_chunks_by_rerank_scores(candidate_chunks, rerank_scores, top_k)

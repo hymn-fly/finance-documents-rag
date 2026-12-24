@@ -18,7 +18,11 @@ from agent.query_rewriting import rewrite_question_for_search
 from agent.schemas import AgentState, CalculationOutcome, EvidenceVerdict, GradeVerdict
 from agent.self_query import extract_query_filters_from_question
 from index.schemas import RetrievedChunk
-from retrieval.agent_retrieval import keep_versions_for_effective_on, search_with_filter_relaxation
+from retrieval.agent_retrieval import (
+    add_split_table_neighbors,
+    keep_versions_for_effective_on,
+    search_with_filter_relaxation,
+)
 from retrieval.query_filters import is_document_review_expired
 from retrieval.rerank import rerank_chunks_by_provider
 from settings import get_settings
@@ -98,6 +102,9 @@ def retrieve_evidence_chunks(state: AgentState) -> AgentState:
         )
     else:
         evidence_chunks = valid_chunks[:retrieval_policy.top_k]
+
+    # A table cut at a page break leaves its rates in the next chunk; put the pieces back side by side.
+    evidence_chunks = add_split_table_neighbors(evidence_chunks)
 
     filters_were_relaxed = search_result.applied_filters != query_filters
     return {

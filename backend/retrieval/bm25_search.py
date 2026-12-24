@@ -12,6 +12,7 @@ from rank_bm25 import BM25Okapi
 
 from index.qdrant_store import DEFAULT_COLLECTION_NAME, load_all_chunk_payloads
 from index.schemas import ChunkPointPayload, RetrievedChunk
+from index.search_text import build_search_text
 from retrieval.dense_search import DEFAULT_TOP_K, get_local_qdrant_client
 from retrieval.query_filters import chunk_payload_matches_query_filters
 from retrieval.schemas import QueryFilters
@@ -84,7 +85,9 @@ def tokenize_korean_text_for_bm25(text: str) -> list[str]:
 
 
 def build_bm25_chunk_index(chunk_payloads: list[ChunkPointPayload]) -> Bm25ChunkIndex:
-    tokenized_chunk_texts = tokenize_korean_texts_for_bm25([chunk_payload.text for chunk_payload in chunk_payloads])
+    tokenized_chunk_texts = tokenize_korean_texts_for_bm25([
+        build_search_text(chunk_payload.section_title, chunk_payload.text) for chunk_payload in chunk_payloads
+    ])
     bm25_documents = [tokens or [EMPTY_DOCUMENT_PLACEHOLDER_TOKEN] for tokens in tokenized_chunk_texts]
 
     return Bm25ChunkIndex(chunk_payloads=chunk_payloads, bm25=BM25Okapi(bm25_documents))

@@ -33,6 +33,7 @@ def build_chunk_point_payload(chunk: Chunk) -> ChunkPointPayload:
         text=chunk.text,
         article=chunk.article,
         article_title=chunk.article_title,
+        section_title=chunk.section_title,
         seq=chunk.seq,
         page_start=chunk.page_start,
         page_end=chunk.page_end,
@@ -104,6 +105,18 @@ def find_unindexed_chunk_ids(client: QdrantClient, collection_name: str, chunk_i
     indexed_chunk_ids = {point.payload["chunk_id"] for point in stored_points}
 
     return [chunk_id for chunk_id in chunk_ids if chunk_id not in indexed_chunk_ids]
+
+
+def load_chunk_payloads_by_chunk_ids(
+    client: QdrantClient, collection_name: str, chunk_ids: Sequence[str],
+) -> dict[str, ChunkPointPayload]:
+    """Payloads keyed by chunk_id; ids that are not indexed are left out."""
+    stored_points = client.retrieve(
+        collection_name, ids=[build_point_id_from_chunk_id(chunk_id) for chunk_id in chunk_ids], with_payload=True,
+    )
+    chunk_payloads = [ChunkPointPayload.model_validate(point.payload) for point in stored_points]
+
+    return {chunk_payload.chunk_id: chunk_payload for chunk_payload in chunk_payloads}
 
 
 def load_all_chunk_payloads(

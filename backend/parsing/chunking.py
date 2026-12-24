@@ -48,6 +48,16 @@ CHUNK_BREAK_PATTERNS = (
     LINE_BREAK_PATTERN,
     re.compile(r"""[.!?。！？]+["'”’」』]?(?=\s|$)"""),
 )
+# "□ 실손의료보험 특별약관1(중증 비급여 실손의료비)" or "<배상책임보험>", each with an optional "<개정 ...>".
+# A checkbox line does not match.
+SECTION_TITLE_PATTERN = re.compile(
+    r"^[^\S\r\n]*(?:"
+    r"□[^\S\r\n]*(?P<boxed>[^□<\r\n]*(?:보험|특별약관\d*)(?:\([^)\r\n]*\))?)"
+    r"|<(?P<angled>[^<>\r\n]*보험)>"
+    r")[^\S\r\n]*(?:<[^\r\n]*)?$",
+    re.MULTILINE,
+)
+SECTION_TITLED_DOC_TYPE = "표준약관"
 WHITESPACE_PATTERN = re.compile(r"\s")
 
 
@@ -56,6 +66,12 @@ class ArticleHeader:
     offset: int
     article: str
     article_title: str
+
+
+@dataclass(frozen=True)
+class SectionTitle:
+    offset: int
+    title: str
 
 
 @dataclass(frozen=True)
@@ -420,6 +436,20 @@ def split_segment_with_overlap(segment: ArticleSegment) -> Iterator[ChunkSpan]:
             start = find_overlap_start(segment.text, start, end)
 
 
+def find_section_titles(segment_text: str) -> list[SectionTitle]:
+    return [
+        SectionTitle(match.start(), (match["boxed"] or match["angled"]).strip())
+        for match in SECTION_TITLE_PATTERN.finditer(segment_text)
+    ]
+
+
+def get_section_title_at(section_titles: list[SectionTitle], offset: int, carried_title: str) -> str:
+    """Last title at or before the offset, or the one carried over from earlier segments."""
+    preceding_titles = [section.title for section in section_titles if section.offset <= offset]
+
+    return preceding_titles[-1] if preceding_titles else carried_title
+
+
 def get_chunk_metadata(document: DocumentRecord, parser_name: str) -> ChunkMetadata:
     return ChunkMetadata(
         doc_type=document.doc_type,
@@ -482,7 +512,12 @@ def chunk_document(
     metadata = get_chunk_metadata(document, parse_result.parser_name)
     chunks: list[Chunk] = []
 
+    # A title applies until the next one, across segments.
+    has_section_titles = document.doc_type == SECTION_TITLED_DOC_TYPE
+    current_section_title = ""
+
     for segment in segments:
+        section_titles = find_section_titles(segment.text) if has_section_titles else []
         # Keep only the original segment's text and the pages actually covered by each span.
         article_label = segment.article or "본문"
         for span in split_segment_with_overlap(segment):
@@ -495,12 +530,14 @@ def chunk_document(
                 text=text,
                 article=segment.article,
                 article_title=segment.article_title,
+                section_title=get_section_title_at(section_titles, span.start, current_section_title),
                 seq=seq,
                 page_start=span.page_start,
                 page_end=span.page_end,
                 n_chars=len(text),
                 meta=metadata.copy(),
             ))
+        current_section_title = get_section_title_at(section_titles, len(segment.text), current_section_title)
 
     return chunks
 

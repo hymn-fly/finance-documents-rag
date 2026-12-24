@@ -50,6 +50,7 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 **Answer graph** (`backend/agent/agent_graph.py`, `answer_customer_question()`): preprocess → selfquery → retrieve → grade, then calc → answer, or bump_retry → rewrite → retrieve (at most `settings.max_retries`), or abstain. State is `AgentState` in `agent/schemas.py`; `notices` and `trace` merge by reducer, so nodes return only new entries.
 - Personal information is masked in `answer_customer_question()` before the graph starts, because LangSmith records the graph input. Never put the raw question in the state.
 - The first search uses only the question; a retry adds an LLM rewrite (ADR-005). `retrieval/agent_retrieval.py` relaxes filters that match nothing and keeps the version in force on the reference date. `RERANK_PROVIDER` picks the reranker: `local` (bge-reranker-v2-m3, default) or `cloudflare` (bge-reranker-base on Workers AI).
+- `add_split_table_neighbors()` runs after reranking: when a page break cut one table into two chunks (`seq` ± 1), it puts the other piece next to the retrieved one (at most 4), so grading, calculation and answer share the same evidence and `[n]` numbers.
 - calc: the LLM picks a calculator from the question, then fills a JSON schema generated from that function's signature and `calculation/calc_specs.yaml`. `calculation/financial_calculators.py` does the arithmetic and rejects bad units through `validate_call`. `calculation/` must not import from `agent/`.
 - Customer-facing messages live in `agent/policy.yaml`, loaded into `AgentPolicy`.
 - `stream_customer_answer()` subscribes to LangGraph `updates` (→ `AnswerProgress` per node, with the node's `state_update` excluded from JSON), `messages` (→ `AnswerToken`, only from the `answer` node) and `values` (→ final `CustomerAnswer`, the canonical text).
@@ -58,7 +59,7 @@ RAG pipeline over heterogeneous Korean finance documents (PDF, HWP/HWPX, HTML, X
 
 **Frontend** (`frontend/src/`): `api/` (types mirroring the backend schemas, SSE reader, `streamCustomerAnswer`), `chat/` (turn reducer, progress, answer text with citation buttons, question form with reference date, example questions), `evidence/` (clause panel, highlighter colors), `calculation/` (calculation card), `developer/` (folded "처리 과정" panel), `styles/`. Each question is independent and kept in memory only.
 
-**Chunking** (`parsing/chunking.py`): also cleans repeated headers/footers and page-number lines (detected via consistent printed-vs-physical page offset) before splitting.
+**Chunking** (`parsing/chunking.py`): also cleans repeated headers/footers and page-number lines (detected via consistent printed-vs-physical page offset) before splitting. In 표준약관 files, which hold several terms, each chunk gets the `section_title` in force where it starts (`□ 실손의료보험 특별약관1…`, `<배상책임보험>`). It is prefixed to the text for embedding, BM25 and reranking (`index/search_text.py`) and shown in the evidence header; `text` and `chunk_id` do not change.
 
 **Outputs**: `run_parse_documents.py` reads `data/documents.csv` and writes parsed text plus `parse_report`/`page_report` CSVs to `data/parsed/`. `backend/analysis/` holds one-off parser-comparison/stat scripts, not part of the pipeline.
 

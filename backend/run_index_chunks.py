@@ -25,6 +25,7 @@ from index.qdrant_store import (
     delete_points_by_doc_ids,
     upsert_chunk_points,
 )
+from index.search_text import build_search_text
 from schemas import Chunk
 
 # Format duplicates of documents already indexed from their canonical source.
@@ -84,7 +85,9 @@ def main() -> None:
 
     # Embed everything first so a failed API call leaves the collection unchanged.
     credentials = load_cloudflare_credentials_from_env()
-    dense_vectors = embed_texts_with_cloudflare_bge_m3([chunk.text for chunk in chunks], credentials)
+    dense_vectors = embed_texts_with_cloudflare_bge_m3(
+        [build_search_text(chunk.section_title, chunk.text) for chunk in chunks], credentials,
+    )
 
     # Replace each document's points so chunks removed by re-parsing do not linger.
     create_collection_if_missing(client, collection_name)

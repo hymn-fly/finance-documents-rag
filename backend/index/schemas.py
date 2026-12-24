@@ -28,6 +28,7 @@ class ChunkPointPayload(BaseModel):
     effective_to: date | None = None
     review_expiry: date | None = None
     synthetic_degraded: bool = False
+    section_title: str = ""
 
     @field_validator("effective_from", "effective_to", "review_expiry", mode="before")
     @classmethod
