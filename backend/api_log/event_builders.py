@@ -29,6 +29,7 @@ def build_request_log_event(request_id: str, endpoint: str, question: str, as_of
 
 def summarize_calculation(calculation: CalculationOutcome) -> LoggedCalculation:
     return LoggedCalculation(
+        case_label=calculation.case_label,
         tool=calculation.tool,
         tool_label=calculation.tool_label,
         params=calculation.params,
@@ -43,7 +44,7 @@ def build_step_log_event(request_id: str, progress: AnswerProgress) -> StepLogEv
     # Each node fills only its own fields: filters from selfquery, chunks from retrieve, the verdict from grade.
     state_update = progress.state_update
     retrieved_chunks = state_update.get("retrieved_chunks")
-    calculation = state_update.get("calculation")
+    calculations = state_update.get("calculations")
 
     return StepLogEvent(
         request_id=request_id,
@@ -56,7 +57,9 @@ def build_step_log_event(request_id: str, progress: AnswerProgress) -> StepLogEv
         ],
         grade=state_update.get("grade"),
         retry_count=state_update.get("retry_count"),
-        calculation=None if calculation is None else summarize_calculation(calculation),
+        calculations=None if calculations is None else [
+            summarize_calculation(calculation) for calculation in calculations
+        ],
         notices=state_update.get("notices", []),
     )
 

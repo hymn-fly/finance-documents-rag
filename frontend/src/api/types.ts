@@ -43,6 +43,7 @@ export interface CalculationResult {
 }
 
 export interface CalculationOutcome {
+  case_label: string;
   tool: string;
   tool_label: string;
   params: Record<string, unknown>;
@@ -60,7 +61,7 @@ export interface CustomerAnswer {
   query_filters: QueryFilters;
   // JSON object keys are strings: "1", "2", ...
   cited_chunks_by_position: Record<string, RetrievedChunk>;
-  calculation: CalculationOutcome | null;
+  calculations: CalculationOutcome[];
   escalation_message: string;
   notices: string[];
   trace: string[];

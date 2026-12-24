@@ -47,7 +47,7 @@ export function ChatTurnView({ turn, selectedPosition, onSelectCitation, onRetry
           />
         )}
         {turn.status === "error" && <TurnErrorView turn={turn} onRetry={onRetry} />}
-        {answer?.calculation && <CalculationCard calculation={answer.calculation} />}
+        {answer?.calculations.map((calculation, index) => <CalculationCard key={index} calculation={calculation} />)}
         {answer && <AnswerNotices notices={answer.notices} escalationMessage={answer.escalation_message} />}
         {turn.status !== "streaming" && <DeveloperPanel turn={turn} />}
       </div>

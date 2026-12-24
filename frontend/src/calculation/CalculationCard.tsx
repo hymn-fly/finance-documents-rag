@@ -4,16 +4,21 @@ function formatCalculatedValue(value: number, unit: string): string {
   return `${value.toLocaleString("ko-KR")}${unit}`;
 }
 
+/** The case name is the card's title, so the calculator's name moves up here. */
+function formatKicker(status: string, calculation: CalculationOutcome): string {
+  return calculation.case_label && calculation.tool_label ? `${status} · ${calculation.tool_label}` : status;
+}
+
 /** The deterministic calculator's result: value, steps and the clause its inputs came from; or why it did not run. */
 export function CalculationCard({ calculation }: { calculation: CalculationOutcome }) {
   const { result } = calculation;
-  const title = calculation.tool_label || "계산";
+  const title = calculation.case_label || calculation.tool_label || "계산";
 
   if (result.value === null) {
     return (
       <section className="calculation-card is-declined" aria-label={`${title} 계산`}>
         <header className="calculation-header">
-          <span className="calculation-kicker">계산하지 않음</span>
+          <span className="calculation-kicker">{formatKicker("계산하지 않음", calculation)}</span>
           <h3>{title}</h3>
         </header>
         <p className="calculation-reason">{result.abstain_reason}</p>
@@ -24,7 +29,7 @@ export function CalculationCard({ calculation }: { calculation: CalculationOutco
   return (
     <section className="calculation-card" aria-label={`${title} 계산`}>
       <header className="calculation-header">
-        <span className="calculation-kicker">계산 과정</span>
+        <span className="calculation-kicker">{formatKicker("계산 과정", calculation)}</span>
         <h3>{title}</h3>
       </header>
       <p className="calculation-value">{formatCalculatedValue(result.value, result.unit)}</p>

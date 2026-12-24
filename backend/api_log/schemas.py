@@ -34,6 +34,7 @@ class LoggedChunk(BaseModel):
 
 
 class LoggedCalculation(BaseModel):
+    case_label: str
     tool: str
     tool_label: str
     params: dict[str, Any]
@@ -54,7 +55,7 @@ class StepLogEvent(ApiLogEvent):
     chunks: list[LoggedChunk] | None = None
     grade: EvidenceVerdict | None = None
     retry_count: int | None = None
-    calculation: LoggedCalculation | None = None
+    calculations: list[LoggedCalculation] | None = None
     notices: list[str] = []
 
 

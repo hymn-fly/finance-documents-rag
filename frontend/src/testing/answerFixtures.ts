@@ -20,7 +20,7 @@ export function buildCustomerAnswer(overrides: Partial<CustomerAnswer> = {}): Cu
         },
       },
     },
-    calculation: null,
+    calculations: [],
     escalation_message: "",
     notices: ["이 답변은 AI가 검색된 문서를 근거로 생성했습니다."],
     trace: ["preprocess", "selfquery", "retrieve", "grade", "calc", "answer"],

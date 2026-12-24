@@ -66,7 +66,7 @@ export function App() {
         <EvidencePanel
           citedChunksByPosition={selectedAnswer?.cited_chunks_by_position ?? {}}
           selectedPosition={citationSelection?.position ?? null}
-          basisQuote={selectedAnswer?.calculation?.basis_quote ?? ""}
+          basisQuotes={selectedAnswer?.calculations.map((calculation) => calculation.basis_quote) ?? []}
           onSelectCitation={(position) => citationSelection && setCitationSelection({ ...citationSelection, position })}
           onClose={() => setCitationSelection(null)}
         />

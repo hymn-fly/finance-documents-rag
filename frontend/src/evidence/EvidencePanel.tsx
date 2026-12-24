@@ -1,10 +1,12 @@
+import { Fragment } from "react";
+
 import type { RetrievedChunk } from "../api/types";
 import { getHighlightClassName } from "./highlightColors";
 
 interface EvidencePanelProps {
   citedChunksByPosition: Record<string, RetrievedChunk>;
   selectedPosition: number | null;
-  basisQuote: string;
+  basisQuotes: string[];
   onSelectCitation: (position: number) => void;
   onClose: () => void;
 }
@@ -21,22 +23,50 @@ function formatEffectiveDate(chunk: RetrievedChunk): string {
   return effectiveFrom ? `시행 ${effectiveFrom}` : "시행일 표시 없음";
 }
 
-/** Clause text with the calculation's quoted sentence marked, when the quote is taken from this clause. */
-function ClauseText({ text, basisQuote }: { text: string; basisQuote: string }) {
-  const quoteStart = basisQuote ? text.indexOf(basisQuote) : -1;
-  if (quoteStart === -1) return <p className="clause-text">{text}</p>;
+/** Where the quote is in the text, ignoring whitespace: PDF line breaks leave spaces inside words ("의료 비"). */
+function findQuoteRange(text: string, quote: string): [start: number, end: number] | null {
+  const textPositions = [...text.matchAll(/\S/g)].map((match) => match.index);
+  const compactQuote = quote.replace(/\s/g, "");
+  const compactStart = text.replace(/\s/g, "").indexOf(compactQuote);
+  if (!compactQuote || compactStart === -1) return null;
+
+  return [textPositions[compactStart], textPositions[compactStart + compactQuote.length - 1] + 1];
+}
+
+/** Character ranges of the quotes found in the text, in order and with overlaps merged. */
+function findQuoteRanges(text: string, quotes: string[]): Array<[start: number, end: number]> {
+  const ranges = quotes
+    .map((quote) => findQuoteRange(text, quote))
+    .filter((range) => range !== null)
+    .sort(([left], [right]) => left - right);
+
+  return ranges.reduce<Array<[number, number]>>((merged, [start, end]) => {
+    const previous = merged.at(-1);
+    if (previous && start <= previous[1]) previous[1] = Math.max(previous[1], end);
+    else merged.push([start, end]);
+    return merged;
+  }, []);
+}
+
+/** Clause text with the calculations' quoted sentences marked, when the quotes are taken from this clause. */
+function ClauseText({ text, basisQuotes }: { text: string; basisQuotes: string[] }) {
+  const ranges = findQuoteRanges(text, basisQuotes);
 
   return (
     <p className="clause-text">
-      {text.slice(0, quoteStart)}
-      <mark>{basisQuote}</mark>
-      {text.slice(quoteStart + basisQuote.length)}
+      {ranges.map(([start, end], index) => (
+        <Fragment key={start}>
+          {text.slice(ranges[index - 1]?.[1] ?? 0, start)}
+          <mark>{text.slice(start, end)}</mark>
+        </Fragment>
+      ))}
+      {text.slice(ranges.at(-1)?.[1] ?? 0)}
     </p>
   );
 }
 
 /** The terms side of the comparison: the clause a citation number points to, in the same highlighter color. */
-export function EvidencePanel({ citedChunksByPosition, selectedPosition, basisQuote, onSelectCitation, onClose }: EvidencePanelProps) {
+export function EvidencePanel({ citedChunksByPosition, selectedPosition, basisQuotes, onSelectCitation, onClose }: EvidencePanelProps) {
   const selectedChunk = selectedPosition === null ? undefined : citedChunksByPosition[String(selectedPosition)];
   const citedPositions = Object.keys(citedChunksByPosition).map(Number);
 
@@ -79,7 +109,7 @@ export function EvidencePanel({ citedChunksByPosition, selectedPosition, basisQu
               {formatEffectiveDate(selectedChunk)} · {selectedChunk.payload.page_start}쪽
               {selectedChunk.payload.synthetic_degraded && " · 교육용 재현본"}
             </p>
-            <ClauseText text={selectedChunk.payload.text} basisQuote={basisQuote} />
+            <ClauseText text={selectedChunk.payload.text} basisQuotes={basisQuotes} />
             <p className="clause-source"><code>{selectedChunk.payload.chunk_id}</code></p>
           </article>
         </>

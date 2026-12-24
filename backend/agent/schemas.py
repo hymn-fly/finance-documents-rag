@@ -9,16 +9,25 @@ from calculation.schemas import CalculationResult
 from index.schemas import RetrievedChunk
 from retrieval.schemas import QueryFilters
 
-type EvidenceVerdict = Literal["sufficient", "insufficient", "none"]
+# A plain alias: a `type` statement becomes a $ref in the JSON schema, which OpenAI rejects next to a description.
+EvidenceVerdict = Literal["sufficient", "insufficient", "none"]
 
 
-class CalculationToolChoice(BaseModel):
-    """Structured output of the first extraction step: which calculator the question needs, if any."""
+class CalculationCase(BaseModel):
+    """One value the question asks for, with the calculator that produces it."""
 
-    reason: str = Field(description="새 값을 계산하거나 부과·면제를 판정해야 하는지, 문서에 적힌 값을 찾으면 되는지 한 줄로")
-    tool: str = Field("", description="Tool 이름. 계산이 필요 없으면 빈 문자열")
+    label: str = Field(description="이 건을 다른 건과 구별하는 짧은 이름. 질문이 준 조건(금액·상품·특약·세대·옵션)을 담는다")
+    tool: str = Field(description="Tool 이름")
+
+
+class CalculationPlan(BaseModel):
+    """Structured output of the first calculation step: every value to calculate, or nothing."""
+
+    reason: str = Field(description="새 값을 계산하거나 부과·면제를 판정해야 하는지, 몇 건인지 한 줄로")
+    # No defaults: the model silently leaves an optional key out, which reads as "nothing to calculate".
+    cases: list[CalculationCase] = Field(description="계산할 건 목록. 계산이 필요 없으면 빈 목록")
     not_calculable_topic: str = Field(
-        "", description="질문이 '계산하면 안 되는 것' 목록에 있으면 그 항목 이름. 아니면 빈 문자열",
+        description="질문이 '계산하면 안 되는 것' 목록에 있으면 그 항목 이름. 아니면 빈 문자열",
     )
 
 
@@ -31,8 +40,10 @@ class ExtractedCalculationParameters(BaseModel):
 
 
 class CalculationOutcome(BaseModel):
-    """What the calc node did: the tool it called with which parameters, and the result or the reason for none."""
+    """What the calc node did for one case: the tool it called with which parameters, and the result or why not."""
 
+    # Names the case when a question asks for several values (중증 통원 150,000원).
+    case_label: str = ""
     tool: str = ""
     # Customer-facing calculator name from calc_specs.yaml, used as the calculation card's title.
     tool_label: str = ""
@@ -91,7 +102,7 @@ class AgentState(TypedDict, total=False):
     retry_count: int
 
     # Output.
-    calculation: CalculationOutcome
+    calculations: list[CalculationOutcome]
     answer: str
     abstained: bool
     escalation_message: str
@@ -122,7 +133,7 @@ class CustomerAnswer(BaseModel):
     grade: EvidenceVerdict
     query_filters: QueryFilters
     cited_chunks_by_position: dict[int, RetrievedChunk]
-    calculation: CalculationOutcome | None
+    calculations: list[CalculationOutcome]
     escalation_message: str
     notices: list[str]
     trace: list[str]

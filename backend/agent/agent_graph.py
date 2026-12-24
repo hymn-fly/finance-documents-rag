@@ -73,7 +73,7 @@ def build_customer_answer(final_state: AgentState, elapsed_ms: float) -> Custome
         grade=final_state["grade"],
         query_filters=final_state["query_filters"],
         cited_chunks_by_position=get_cited_chunks_by_position(final_state["answer"], final_state["retrieved_chunks"]),
-        calculation=final_state.get("calculation"),
+        calculations=final_state.get("calculations", []),
         escalation_message=final_state["escalation_message"],
         notices=final_state["notices"],
         trace=final_state["trace"],

@@ -34,8 +34,8 @@ def print_customer_answer(customer_answer: CustomerAnswer) -> None:
 
     # How the agent got there.
     print(f"[필터] {customer_answer.query_filters.model_dump(exclude_none=True)}")
-    if customer_answer.calculation is not None:
-        print(f"[계산] {customer_answer.calculation.model_dump_json(exclude_defaults=True)}")
+    for calculation in customer_answer.calculations:
+        print(f"[계산] {calculation.model_dump_json(exclude_defaults=True)}")
     print(f"[판정] {customer_answer.grade}")
     print(f"[경로] {' → '.join(customer_answer.trace)}")
     print(f"[경과] {customer_answer.elapsed_ms / 1000:.1f}초")

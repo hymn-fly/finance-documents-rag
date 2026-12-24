@@ -155,22 +155,47 @@ def increment_retry_count(state: AgentState) -> AgentState:
     return {"retry_count": state["retry_count"] + 1, "trace": ["retry"]}
 
 
-def format_calculation_for_prompt(calculation: CalculationOutcome | None) -> str:
-    """Tell the answer model the arithmetic is settled, or that it must not attempt it."""
-    if calculation is None:
-        return ""
-
-    # Declined calculations are stated too, or the model computes with the document's example values.
+def format_calculated_case(calculation: CalculationOutcome) -> str:
     result = calculation.result
-    if result.value is None:
-        return f"\n\n--- 계산하지 않음(직접 계산하지 마라) ---\n이유: {result.abstain_reason}"
-
     steps = "\n".join(f"  {step}" for step in result.steps)
+
     return (
-        "\n\n--- 계산 결과(결정적 함수가 이미 계산했다. 다시 계산하지 말고 이 값을 그대로 쓴다) ---\n"
-        f"Tool: {calculation.tool}\n결과: {result.value:,}{result.unit}\n"
+        f"[{calculation.case_label or calculation.tool_label}]\n결과: {result.value:,}{result.unit}\n"
         f"계산 과정:\n{steps}\n근거 조항: {calculation.basis_article}"
     )
+
+
+def format_calculations_for_prompt(calculations: list[CalculationOutcome]) -> str:
+    """Tell the answer model which values are settled, and which it must not attempt itself."""
+    # Without a tool the topic itself is not calculable (해지환급금); a tool that lacked a value still
+    # leaves the clauses' rates and formula worth quoting.
+    calculated = [calculation for calculation in calculations if calculation.result.value is not None]
+    failed = [calculation for calculation in calculations if calculation.result.value is None and calculation.tool]
+    not_calculable = [calculation for calculation in calculations if not calculation.tool]
+
+    sections: list[str] = []
+    if calculated:
+        sections.append(
+            "--- 계산 결과(결정적 함수가 이미 계산했다. 다시 계산하지 말고 이 값을 그대로 쓴다) ---\n"
+            + "\n\n".join(format_calculated_case(calculation) for calculation in calculated)
+        )
+
+    # Declined calculations are stated too, or the model computes with the document's example values.
+    if failed:
+        sections.append(
+            "--- 계산하지 못한 건(새 값을 직접 계산하지 마라. 근거에 적힌 요율·공제 기준·산식은 인용해 답하라) ---\n"
+            + "\n".join(
+                f"[{calculation.case_label or calculation.tool_label}] 이유: {calculation.result.abstain_reason}"
+                for calculation in failed
+            )
+        )
+    if not_calculable:
+        sections.append(
+            "--- 계산하지 않음(직접 계산하지 마라) ---\n"
+            + "\n".join(f"이유: {calculation.result.abstain_reason}" for calculation in not_calculable)
+        )
+
+    return "".join(f"\n\n{section}" for section in sections)
 
 
 def get_escalation_message(question: str) -> str:
@@ -195,11 +220,11 @@ def collect_document_notices(evidence_chunks: list[RetrievedChunk], today: date)
 
 
 def answer_with_evidence(state: AgentState) -> AgentState:
-    # Ask the main model, with the calculation appended to the evidence.
+    # Ask the main model, with the calculations appended to the evidence.
     evidence_chunks = state["retrieved_chunks"]
-    calculation = state.get("calculation")
+    calculations = state.get("calculations", [])
     context = format_retrieved_chunks_as_evidence_context(evidence_chunks)
-    context += format_calculation_for_prompt(calculation)
+    context += format_calculations_for_prompt(calculations)
     answer_chain = ANSWER_PROMPT | get_chat_model_for_role("answer", size="main")
     answer = answer_chain.invoke({"question": state["question"], "context": context}).text
 
@@ -208,9 +233,11 @@ def answer_with_evidence(state: AgentState) -> AgentState:
     cited_chunks = list(get_cited_chunks_by_position(answer, evidence_chunks).values())
     notices = [policy.notices.ai_generated, *collect_document_notices(cited_chunks or evidence_chunks, date.today())]
 
-    # A calculated value settles the question even when the grader missed a number in the evidence.
-    has_calculated_value = calculation is not None and calculation.result.value is not None
-    if state["grade"] == "insufficient" and not has_calculated_value:
+    # Calculated values settle the question even when the grader missed a number, but only if no case failed.
+    all_cases_calculated = bool(calculations) and all(
+        calculation.result.value is not None for calculation in calculations
+    )
+    if state["grade"] == "insufficient" and not all_cases_calculated:
         notices.append(policy.abstain.insufficient)
 
     return {

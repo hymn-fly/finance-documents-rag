@@ -29,6 +29,10 @@ class AbstainMessages(PolicySection):
     missing_in_question: str
 
 
+class CalculationPolicy(PolicySection):
+    max_cases: int
+
+
 class EscalationPolicy(PolicySection):
     triggers: list[str]
     message: str
@@ -42,6 +46,7 @@ class NoticeMessages(PolicySection):
     synthetic: str
     law_constant: str
     range_only: str
+    calculation_case_limit: str
     calculation_unavailable: str
 
 
@@ -54,6 +59,7 @@ class AgentPolicy(PolicySection):
     policy_version: str
     retrieval: RetrievalPolicy
     abstain: AbstainMessages
+    calculation: CalculationPolicy
     escalation: EscalationPolicy
     notices: NoticeMessages
     personal_information: PersonalInformationPolicy

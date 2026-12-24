@@ -42,6 +42,7 @@ def fake_search(monkeypatch) -> FakeSearch:
     monkeypatch.setattr(agent_graph, "configure_langsmith_tracing", lambda: None)
     monkeypatch.setattr(nodes, "extract_query_filters_from_question", lambda question: QueryFilters())
     monkeypatch.setattr(nodes, "rerank_chunks_by_provider", lambda query, chunks, top_k, provider: chunks[:top_k])
+    monkeypatch.setattr(nodes, "add_split_table_neighbors", lambda chunks: chunks)
     monkeypatch.setattr(agent_retrieval, "search_chunks_by_multiple_queries", search)
 
     return search
